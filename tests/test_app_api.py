@@ -211,13 +211,15 @@ def test_state_persists_across_restart(tmp_path):
 
 
 def test_live_backend_503_when_pipeline_missing(tmp_path):
-    live = LiveBackend()
+    def missing():
+        raise ImportError("no renderer here")
+
+    live = LiveBackend(loader=missing)  # never touches a real window or capture
     with TestClient(create_app(live, StateStore(tmp_path))) as c:
-        # the renderer, capture and layers are not on this branch; the guard must say so
         r = c.post("/api/mode", json={"mode": "live"})
-        if r.status_code == 503:
-            assert r.json()["error"] == "unavailable" and "not merged yet" in r.json()["detail"]
-            assert c.get("/api/state").json()["mode"] == "idle"
+        assert r.status_code == 503
+        assert r.json()["error"] == "unavailable" and "not available" in r.json()["detail"]
+        assert c.get("/api/state").json()["mode"] == "idle"
         assert c.post("/api/mode", json={"mode": "idle"}).status_code == 200
 
 

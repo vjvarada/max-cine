@@ -21,38 +21,13 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from maxcine.capture import CaptureConfig, CaptureFrame, CaptureSource, open_capture
+from maxcine.app.pipeline import FrameFeeder, WallLight  # noqa: F401  (FrameFeeder: re-exported for tests)
+from maxcine.capture import CaptureConfig, open_capture
 from maxcine.displays import resolve_role
 from maxcine.profile import load_config, load_room_profile
 from maxcine.render.core import Renderer, upload_rgb
-from maxcine.render.layers import wall_light_layers
 
 ROOT = Path(__file__).resolve().parents[1]
-
-
-class FrameFeeder:
-    """The newest capture frame as layer inputs. Uploads only when a new frame arrived.
-
-    `capture.latest()` returns the same frame object (same `frame_index`) while the screen is still,
-    so a still screen costs no uploads. The textures are reused frame to frame.
-    """
-
-    def __init__(self, ctx: Any, upload_rgb: Any, capture: CaptureSource):
-        self.ctx, self.upload_rgb, self.capture = ctx, upload_rgb, capture
-        self.small = self.medium = None
-        self.last_index: int | None = None
-        self.uploads = 0
-
-    def inputs(self) -> dict[str, Any] | None:
-        frame: CaptureFrame | None = self.capture.latest()
-        if frame is None:
-            return None
-        if frame.frame_index != self.last_index:
-            self.small = self.upload_rgb(self.ctx, frame.small, self.small)
-            self.medium = self.upload_rgb(self.ctx, frame.medium, self.medium)
-            self.last_index = frame.frame_index
-            self.uploads += 1
-        return {"capture_frame": frame, "tv_small": self.small, "tv_medium": self.medium}
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -79,17 +54,12 @@ def main(argv: list[str] | None = None) -> int:
         with Renderer(
             projector, profile, require_gpu=args.require_gpu, gpu_timing=not args.no_gpu_timing
         ) as renderer:
-            renderer.intensity = float(config["intensity"])
-            glow, edge = wall_light_layers(config)
-            renderer.add_layer(glow)  # the glow at the bottom, the edge extension over it
-            renderer.add_layer(edge)
+            wall = WallLight(renderer, config, capture, upload_rgb=upload_rgb)
+            glow, feeder = wall.glow, wall.feeder
             if args.overlay:
                 renderer.set_stats_overlay(True)
-            feeder = FrameFeeder(renderer.ctx, upload_rgb, capture)
 
-            def on_frame(t: float, dt: float) -> None:  # render thread, GL context current
-                for key, value in (feeder.inputs() or {}).items():
-                    renderer.set_input(key, value)
+            on_frame = wall.on_frame  # render thread, GL context current
 
             gl, monitor = renderer.gl_info["renderer"], renderer.monitor.describe()
             print(f"GL: {gl}; render {renderer.render_size}, monitor {monitor}")

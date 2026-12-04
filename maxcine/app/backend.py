@@ -166,30 +166,48 @@ class MockBackend:
             self._thread.join(timeout=2)
 
 
-class LiveBackend:
-    """Real pipeline: capture -> layers -> renderer on the projector. Imports are lazy.
+class _Pipeline:
+    """The real pieces the live thread needs, imported lazily. Tests pass a fake with the same names."""
 
-    Written against the pinned contracts of MC-1.5 (renderer), MC-1.6 (capture), MC-1.9 (layers)
-    and MC-1.8 (PlacementOverlay). Missing modules give BackendUnavailable (HTTP 503).
+    def __init__(self) -> None:
+        from maxcine.app.pipeline import WallLight
+        from maxcine.calib.manual import PlacementEditor
+        from maxcine.capture import CaptureConfig, open_capture
+        from maxcine.render.core import Renderer
+
+        self.Renderer, self.WallLight, self.PlacementEditor = Renderer, WallLight, PlacementEditor
+        self.CaptureConfig, self.open_capture = CaptureConfig, open_capture
+
+
+class LiveBackend:
+    """Real pipeline: capture -> glow and edge extension -> renderer on the projector. Imports are lazy.
+
+    Threads. One "render" thread creates the Renderer, owns its window and pumps its events, and calls
+    `renderer.run()`, so the Renderer's own render thread owns GL. Commands from request threads go
+    through the queue and are applied in `on_frame`, on the Renderer's render thread. `live` wires
+    capture and layers through `pipeline.WallLight`; `calibrate` shows the placement overlay with
+    no capture. Missing modules give BackendUnavailable (HTTP 503).
     """
 
-    MISSING = "live pipeline not merged yet"
+    MISSING = "live pipeline not available"
+    JOIN_S = 10.0
 
     def __init__(self, get_config: Callable[[], dict[str, Any]] | None = None,
-                 get_room_profile: Callable[[], dict[str, Any]] | None = None) -> None:  # fmt: skip
+                 get_room_profile: Callable[[], dict[str, Any]] | None = None,
+                 *, loader: Callable[[], Any] = _Pipeline) -> None:  # fmt: skip
         self._get_config = get_config
         self._get_profile = get_room_profile
+        self._loader = loader
         self._queue = _CommandQueue()
         self.mode = "idle"
         self._renderer: Any = None
         self._capture: Any = None
         self._thread: threading.Thread | None = None
         self._lock = threading.Lock()
-        self._t0 = time.monotonic()
         self._dropped = 0
         self._frame_ms: list[float] = []
-        self._config: dict[str, Any] | None = None
-        self._profile: dict[str, Any] | None = None
+        self._stopping = threading.Event()
+        self.last_error: str | None = None
 
     def bind(self, get_config: Callable[[], dict[str, Any]], get_room_profile: Callable[[], dict[str, Any]]):
         """Give the backend the store's accessors (called by `create_app`)."""
@@ -199,27 +217,31 @@ class LiveBackend:
 
     def set_mode(self, mode: str) -> None:
         with self._lock:
-            if mode == self.mode:
-                return
-            if mode == "idle":
-                self._teardown()
-                self.mode = "idle"
+            running = self._thread is not None and self._thread.is_alive()
+            if mode == self.mode and (running or mode == "idle"):
                 return
             self._teardown()
-            self._start(mode)
-            self.mode = mode
+            self.mode = "idle"
+            if mode != "idle":
+                self._start(mode)
+                self.mode = mode
 
     def submit(self, command: str, payload: Any = None) -> None:
         self._queue.put(command, payload)
 
     def stats(self) -> dict[str, float]:
-        cap = self._capture.stats() if self._capture is not None else {}
+        cap: Any = {}
+        if self._capture is not None:
+            try:
+                cap = self._capture.stats()
+            except Exception:  # noqa: BLE001
+                cap = {}
         times = sorted(self._frame_ms[-120:])
         p99 = times[min(len(times) - 1, int(len(times) * 0.99))] if times else 0.0
         fps = 1000.0 / (sum(times) / len(times)) if times and sum(times) else 0.0
         return {
-            "render_fps": round(fps, 1),
-            "capture_fps": float(cap.get("fps", 0.0)) if isinstance(cap, dict) else 0.0,
+            "render_fps": round(fps, 1) if self.mode != "idle" else 0.0,
+            "capture_fps": float(cap.get("fps_recent") or 0.0) if isinstance(cap, dict) else 0.0,
             "frame_ms_p99": round(p99, 2),
             "dropped": self._dropped,
         }
@@ -241,90 +263,110 @@ class LiveBackend:
 
     def _start(self, mode: str) -> None:
         try:
-            from maxcine.capture import CaptureSource
-            from maxcine.render.core.renderer import Renderer
-            from maxcine.render.layers.edge_extend import EdgeExtendLayer
-            from maxcine.render.layers.glow import GlowLayer
-
-            overlay_cls = None
-            if mode == "calibrate":
-                from maxcine.calib.manual import PlacementOverlay as overlay_cls
+            pipe = self._loader()
         except ImportError as exc:
             raise BackendUnavailable(f"{self.MISSING} ({exc})") from exc
         if self._get_config is None or self._get_profile is None:
             raise BackendUnavailable("live backend is not bound to the state store")
         from maxcine.displays import DisplayError, resolve_role
 
-        self._config, self._profile = self._get_config(), self._get_profile()
+        config, profile = self._get_config(), self._get_profile()
         try:
-            projector = resolve_role(self._config, "projector")
-            tv = resolve_role(self._config, "tv")
+            projector = resolve_role(config, "projector")
+            tv = resolve_role(config, "tv")
         except DisplayError as exc:
             raise BackendUnavailable(str(exc)) from exc
-        capture = CaptureSource(tv) if mode == "live" else None
         ready = threading.Event()
         failure: list[BaseException] = []
+        self._stopping = stopping = threading.Event()
+        self._frame_ms.clear()
+        self.last_error = None
 
         def run() -> None:
+            renderer = capture = None
             try:
-                renderer = Renderer(projector, self._profile, vsync=True)
-                if mode == "live":
-                    renderer.add_layer(GlowLayer())
-                    renderer.add_layer(EdgeExtendLayer())
-                    capture.start()
-                else:
-                    renderer.set_overlay(overlay_cls(self._profile))
-                self._renderer, self._capture = renderer, capture
-            except BaseException as exc:  # noqa: BLE001  report to the caller, then stop the thread
-                failure.append(exc)
-                ready.set()
-                return
-            ready.set()
-            last = time.perf_counter()
+                try:
+                    if mode == "live":
+                        capture = pipe.open_capture(pipe.CaptureConfig(device=tv.device_name))
+                    renderer = pipe.Renderer(projector, profile, vsync=True)
+                    wall = editor = None
+                    if mode == "live":
+                        wall = pipe.WallLight(renderer, config, capture)
+                    else:
+                        editor = pipe.PlacementEditor(renderer, profile)
+                        editor.attach()
+                except BaseException as exc:  # noqa: BLE001  report to the caller, then stop the thread
+                    failure.append(exc)
+                    return
+                finally:
+                    self._capture = capture
+                    if not failure:
+                        self._renderer = renderer
+                    ready.set()
 
-            def on_frame(*_args: Any) -> bool:
-                nonlocal last
-                now = time.perf_counter()
-                self._frame_ms.append((now - last) * 1000)
-                del self._frame_ms[:-240]
-                last = now
-                self._queue.drain(self._apply)
+                last = time.perf_counter()
+
+                def apply(command: str, payload: Any) -> None:
+                    try:
+                        if command == "set_room_profile":
+                            if editor is not None:  # keep the editor's working copy in step
+                                editor._load(payload)
+                                editor.version += 1
+                            renderer.set_room_profile(payload)
+                        elif command == "set_config" and wall is not None:
+                            wall.apply_config(payload)
+                    except Exception as exc:  # noqa: BLE001  a bad command must not stop the wall
+                        self.last_error = f"{command}: {exc}"
+
+                def on_frame(t: float, dt: float) -> bool | None:
+                    nonlocal last
+                    now = time.perf_counter()
+                    self._frame_ms.append((now - last) * 1000)
+                    del self._frame_ms[:-240]
+                    last = now
+                    self._queue.drain(apply)
+                    if wall is not None:
+                        wall.on_frame(t, dt)
+                    if stopping.is_set() or (editor is not None and editor.done):
+                        return False
+                    return None
+
+                try:
+                    renderer.run(on_frame=on_frame)
+                except BaseException as exc:  # noqa: BLE001
+                    self.last_error = f"render loop: {exc}"
+            finally:
                 if capture is not None:
-                    frame = capture.latest()
-                    if frame is not None:
-                        renderer.set_input(frame)
-                return not self._stopping
+                    try:
+                        capture.stop()
+                    except Exception:  # noqa: BLE001
+                        pass
+                if renderer is not None:
+                    try:
+                        renderer.close()  # on the creating thread, outside run()
+                    except Exception:  # noqa: BLE001
+                        pass
+                self._renderer = None
+                if not stopping.is_set():
+                    self.mode = "idle"  # the window was closed (Esc) or the loop failed
+                ready.set()
 
-            renderer.run(on_frame=on_frame)
-
-        self._stopping = False
-        self._thread = threading.Thread(target=run, name="render", daemon=True)
+        self._thread = threading.Thread(target=run, name="maxcine-live", daemon=True)
         self._thread.start()
         ready.wait(timeout=30)
         if failure:
+            self._thread.join(timeout=self.JOIN_S)
             self._thread = None
             raise BackendUnavailable(f"live pipeline failed to start: {failure[0]}") from failure[0]
 
-    _stopping = False
-
-    def _apply(self, command: str, payload: Any) -> None:
-        if command == "set_room_profile" and self._renderer is not None:
-            self._renderer.set_room_profile(payload)
-        elif command == "set_config":
-            self._config = payload  # layers read intensity and delay from here on the next frame
-
     def _teardown(self) -> None:
-        self._stopping = True
-        if self._renderer is not None:
+        self._stopping.set()
+        renderer = self._renderer
+        if renderer is not None:
             try:
-                self._renderer.stop()
+                renderer.stop()
             except Exception:  # noqa: BLE001
                 pass
         if self._thread is not None:
-            self._thread.join(timeout=5)
-        if self._capture is not None:
-            try:
-                self._capture.stop()
-            except Exception:  # noqa: BLE001
-                pass
+            self._thread.join(timeout=self.JOIN_S)
         self._renderer = self._capture = self._thread = None

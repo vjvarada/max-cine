@@ -99,6 +99,7 @@ class DuplicationSource(ThreadedSource):
                 "display_hdr": info.hdr,
                 "sdr_white_nits": nits,
                 "image_in_system_memory": bool(d.DesktopImageInSystemMemory),
+                "present_time": "DXGI LastPresentTime: when the compositor presented, before scan-out",
             }
 
     def _duplicate(self) -> tuple[w.Com, str]:

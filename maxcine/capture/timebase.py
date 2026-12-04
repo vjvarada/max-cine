@@ -76,13 +76,18 @@ class LatencyHistogram:
     """Fixed-memory delay histogram for a whole run, plus the most recent samples.
 
     Memory does not grow with run length (a 10-minute or 10-hour run costs the same), which matters
-    because the done-when checks RAM stability. Resolution is `bin_ns`; values past the last bin
-    land in an overflow count but still update `max_ns`.
+    because the done-when checks RAM stability. Bins of `bin_ns` cover [`lo_ns`, `hi_ns`); values
+    outside count as underflow or overflow but still update the exact min and max. The range starts
+    below zero because a backend's frame time can be later than our clock read (Windows.Graphics.Capture
+    stamps frames with the compositor's target display time).
     """
 
-    def __init__(self, bin_ns: int = 20_000, max_ns: int = 200_000_000, recent: int = 1024):
+    def __init__(self, bin_ns: int = 20_000, lo_ns: int = -100_000_000, hi_ns: int = 200_000_000,
+                 recent: int = 1024):
         self.bin_ns = bin_ns
-        self.bins = np.zeros(max_ns // bin_ns, dtype=np.int64)
+        self.lo_ns = lo_ns
+        self.bins = np.zeros((hi_ns - lo_ns) // bin_ns, dtype=np.int64)
+        self.underflow = 0
         self.overflow = 0
         self.negative = 0
         self.count = 0
@@ -97,26 +102,29 @@ class LatencyHistogram:
         self.recent.append(value_ns)
         self.min_ns = value_ns if self.min_ns is None else min(self.min_ns, value_ns)
         self.max_ns = value_ns if self.max_ns is None else max(self.max_ns, value_ns)
-        if value_ns < 0:
-            self.negative += 1
-            self.bins[0] += 1
-            return
-        i = value_ns // self.bin_ns
-        if i >= len(self.bins):
+        self.negative += value_ns < 0
+        i = (value_ns - self.lo_ns) // self.bin_ns
+        if i < 0:
+            self.underflow += 1
+        elif i >= len(self.bins):
             self.overflow += 1
         else:
             self.bins[i] += 1
 
     def percentile_ns(self, q: float) -> int | None:
-        """The q-th percentile (0-100) over the whole run, as the upper edge of its bin."""
+        """The q-th percentile (0-100) over the whole run: the upper edge of its bin, kept within
+        [min, max]. Accurate to one bin."""
         if self.count == 0:
             return None
         rank = max(1, int(np.ceil(self.count * q / 100.0)))
-        cum = np.cumsum(self.bins)
+        if rank <= self.underflow:
+            return self.min_ns
+        cum = np.cumsum(self.bins) + self.underflow
         i = int(np.searchsorted(cum, rank))
         if i >= len(self.bins):
             return self.max_ns
-        return min((i + 1) * self.bin_ns, self.max_ns if self.max_ns is not None else (i + 1) * self.bin_ns)
+        edge = self.lo_ns + (i + 1) * self.bin_ns
+        return max(self.min_ns, min(edge, self.max_ns))
 
     def recent_percentile_ns(self, q: float) -> int | None:
         if not self.recent:
@@ -137,5 +145,6 @@ class LatencyHistogram:
             "recent_p50_ms": ms(self.recent_percentile_ns(50)),
             "recent_p99_ms": ms(self.recent_percentile_ns(99)),
             "negative": self.negative,
+            "underflow": self.underflow,
             "overflow": self.overflow,
         }

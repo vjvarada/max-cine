@@ -109,6 +109,8 @@ class WgcSource(ThreadedSource):
                 "cursor_off": cursor,
                 "border_off": border,
                 "fallback_reason": self._fallback_reason,
+                "present_time": "WGC SystemRelativeTime: the compositor's target display time; it can be "
+                "later than when the frame reaches us, so present-to-available can be negative",
             }
 
     def _set_flag(self, iid: w.GUID, index: int) -> str:

@@ -84,6 +84,7 @@ class Poller:
         self.unique = 0
         self.violations = 0
         self._last = None
+        self.report_state: dict = {}
 
     def poll(self) -> None:
         f = self.src.latest()
@@ -100,6 +101,8 @@ class Poller:
 
 
 def report_line(t: float, src: CaptureSource, poller: Poller, prev: dict) -> str:
+    mem = memory_line(src)
+    prev.setdefault("warm_mem", mem)  # memory at the first progress line, after warm-up
     s = src.stats()
     lat = s["latency"]
     frames = s["frames"]
@@ -112,13 +115,13 @@ def report_line(t: float, src: CaptureSource, poller: Poller, prev: dict) -> str
     return (
         f"t={t:6.1f}s frames={frames} fps={window_fps:5.1f} {s['latency_kind']} p50={lat['p50_ms']}ms "
         f"p99={lat['p99_ms']}ms timeouts={s['timeouts']} missed={s['missed']} errors={s['errors']} "
-        f"{fmt_mem(memory_line(src))} {content}"
+        f"{fmt_mem(mem)} {content}"
     )
 
 
 def run(src: CaptureSource, seconds: float, interval: float, animate_rect=None) -> Poller:
     poller = Poller(src)
-    prev: dict = {}
+    prev = poller.report_state
     t0 = time.perf_counter()
     next_report = interval
 
@@ -199,6 +202,7 @@ def main() -> int:
                   f"border_off={s.get('border_off', 'n/a (no border)')}", flush=True)
             if s.get("fallback_reason"):
                 print(f"fallback_reason: {s['fallback_reason']}", flush=True)
+            print(f"present_time: {s.get('present_time')}", flush=True)
             start_mem = memory_line(src)
             print(f"start: {fmt_mem(start_mem)}", flush=True)
             rect = None
@@ -216,6 +220,8 @@ def main() -> int:
     f_lat, f_proc = s["latency"], s["process"]
     print(f"end: {fmt_mem(end_mem)}")
     delta = {k: round(end_mem[k] - start_mem[k], 1) for k in end_mem if k in start_mem}
+    warm_mem = poller.report_state.get("warm_mem", start_mem)
+    warm_delta = {k: round(end_mem[k] - warm_mem[k], 1) for k in end_mem if k in warm_mem}
     summary = {
         "backend": s["backend"],
         "device": s.get("device"),
@@ -240,6 +246,10 @@ def main() -> int:
         "memory_start": {k: round(v, 1) for k, v in start_mem.items()},
         "memory_end": {k: round(v, 1) for k, v in end_mem.items()},
         "memory_delta": delta,
+        "memory_warm": {k: round(v, 1) for k, v in warm_mem.items()},
+        "memory_delta_from_warm": warm_delta,
+        "access_lost": s.get("access_lost", 0),
+        "latency_negative": f_lat["negative"],
     }
     print("summary: " + json.dumps(summary))
     return 0 if s["frames"] > 0 and poller.violations == 0 else 1

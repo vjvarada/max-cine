@@ -102,12 +102,22 @@ def test_histogram_memory_is_fixed():
     assert h.bins.size == n_bins and len(h.recent) == 64 and h.count == 20_000
 
 
-def test_histogram_overflow_and_negative():
-    h = LatencyHistogram(bin_ns=1_000, max_ns=1_000_000)
-    h.add(-5)
+def test_histogram_overflow_underflow_and_negative():
+    h = LatencyHistogram(bin_ns=1_000, lo_ns=-10_000, hi_ns=1_000_000)
+    h.add(-5_000)
+    h.add(-50_000)
     h.add(5_000_000)
-    assert h.negative == 1 and h.overflow == 1
+    assert h.negative == 2 and h.underflow == 1 and h.overflow == 1
+    assert h.percentile_ns(1) == -50_000  # underflow reports the true min
+    assert h.percentile_ns(50) == -4_000  # the bin holding -5000
     assert h.percentile_ns(99) == 5_000_000  # overflow reports the true max
+
+
+def test_histogram_negative_delays():
+    h = LatencyHistogram()
+    for us in range(-7000, -5000, 10):  # frames stamped with a future display time
+        h.add(us * 1_000)
+    assert -6_100_000 <= h.percentile_ns(50) <= -5_900_000
 
 
 def test_empty_histogram():

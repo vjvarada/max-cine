@@ -13,7 +13,7 @@ from tools import glow_preview, live_glow
 def test_live_glow_says_what_it_needs_and_exits_0(monkeypatch, capsys, missing):
     monkeypatch.setitem(sys.modules, missing, None)  # stays a true test after MC-1.5 / MC-1.6 merge
     assert live_glow.main([]) == 0
-    assert "needs MC-1.5 (renderer core) and MC-1.6 (capture) merged" in capsys.readouterr().out
+    assert "needs MC-1.5 and MC-1.6 merged" in capsys.readouterr().out
 
 
 class FakeCapture:

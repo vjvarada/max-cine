@@ -18,8 +18,10 @@ Parent: [maxcine/render/AGENTS.md](../AGENTS.md). Plan: [docs/project-plan.md](.
   v = 1), in display-encoded (sRGB) values. Inputs follow the same orientation; `tv_quad_wall` is in
   y-down pixels, corners TL, TR, BR, BL.
 - Smoothing over time is an exponential blend scaled by `dt`, starting from black, in linear light.
-  Everything after it must stay linear in the smoothed state, and any falloff is applied in linear
-  light. That is what bounds the per-frame change of the light on the wall (tests check it).
+  Keep everything after it linear in the smoothed state, and apply any falloff in linear light. That
+  bounds the per-frame change of the light on the wall. The shader maths is exactly linear; the
+  half-size upscale and the stack's "over" blend work on display-encoded values, so they are close
+  to linear, not exactly. The GL cut tests (flat and structured pictures) check the bound.
 - Intensity 0 draws transparent black.
 - The config's top-level `intensity` is not applied here: the renderer's intensity stage applies it.
 - Share one `TvAnalyser` between layers (`wall_light_layers()` does), so `tv_small` is read back once

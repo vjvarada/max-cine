@@ -324,6 +324,42 @@ def test_hard_cut_is_spread_over_the_smoothing_window(ctx, which, lo, hi):
     assert np.all(progress[int(5 * smoothing_ms / 1000 / dt)] >= 0.99 - q / np.abs(step))
 
 
+def test_structured_cut_on_the_composite_stays_between_the_two_pictures(ctx):
+    # A cut between two pictures with the halves swapped: each side of the wall changes colour.
+    a = lambda v, u: np.where((u < 0.5)[..., None], [230, 30, 30], [30, 30, 230])  # noqa: E731
+    b = lambda v, u: np.where((u < 0.5)[..., None], [30, 30, 230], [230, 230, 30])  # noqa: E731
+    pixels = [LEFT, RIGHT, ABOVE, BELOW, LEFT_MID]
+    smoothing_ms, dt = 100.0, 1 / 60
+
+    def run(first, second, ms, n_before, n_after):
+        feed = Feed(
+            ctx,
+            list(wall_light_layers({"layers": {k: {"smoothing_ms": ms} for k in ("glow", "edge_extend")}})),
+        )
+        out = []
+        for i in range(n_before + n_after):
+            feed.show(first if i < n_before else second)
+            g, e = feed.frame(dt)
+            wall = over(e, g)
+            out.append((luminance(wall, pixels), [wall[y, x, :3].max() for x, y in pixels]))
+        feed.close()
+        return np.array([o[0] for o in out]), np.array([o[1] for o in out])
+
+    steady_a = run(a, a, 0, 1, 1)[0][-1]
+    steady_b = run(b, b, 0, 1, 1)[0][-1]
+    white = run_cut(ctx, MAKERS["both"], 255, 255, 0, pixels, 1, 1)[0][-1]
+    lum, enc = run(a, b, smoothing_ms, 60, 60)
+    q = 2 * quantum(enc)  # two 8-bit layers
+    after = lum[59:]
+    lo, hi = np.minimum(steady_a, steady_b), np.maximum(steady_a, steady_b)
+    assert np.all(np.abs(steady_b - steady_a) > 0.02), "the cut must move every sampled pixel"
+    assert np.all(after >= lo - q) and np.all(after <= hi + q), "no overshoot past either picture"
+    alpha = ema_alpha(dt, smoothing_ms)
+    jumps = np.abs(np.diff(after, axis=0))
+    assert np.all(jumps <= alpha * white + q)
+    assert np.all(jumps <= alpha * np.abs(steady_b - steady_a) * 1.1 + q)
+
+
 def test_start_up_fades_in_rather_than_flashing(ctx):
     pixels = [LEFT, ABOVE]
     steady = run_cut(ctx, MAKERS["both"], 255, 255, 0, pixels, 1, 1)[0][-1]

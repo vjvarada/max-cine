@@ -95,7 +95,8 @@ class HalfRes:
     """Draw at half the output size (float16, so no extra rounding), then upscale bilinearly.
 
     The layers' light is smooth, so this halves the cost of the per-pixel pass and looks the same.
-    Bilinear upscaling of premultiplied colour is linear, so it keeps every smoothing guarantee.
+    The upscale blends display-encoded values, which is close to linear in the light; the GL cut
+    tests (flat and structured pictures) check the smoothing bound on the upscaled output.
     """
 
     def __init__(self, ctx: moderngl.Context, size: tuple[int, int]):

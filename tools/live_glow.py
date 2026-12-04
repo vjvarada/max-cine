@@ -24,7 +24,7 @@ from maxcine.profile import load_config, load_room_profile
 from maxcine.render.layers import wall_light_layers
 
 ROOT = Path(__file__).resolve().parents[1]
-NEEDS = "live_glow needs MC-1.5 (renderer core) and MC-1.6 (capture) merged; missing: {err}"
+NEEDS = "live_glow needs MC-1.5 and MC-1.6 merged (renderer core, capture); missing: {err}"
 
 
 def _integration_imports() -> tuple[Any, Any, Any, Any]:

@@ -135,15 +135,15 @@ class WgcSource(ThreadedSource):
         acquired = time.perf_counter_ns()
         initial, self._fresh = self._fresh, False
         missed = 0
-        while True:  # drain to the newest queued frame
-            newer = self._next_frame()
-            if newer is None:
-                break
-            w.close_winrt(frame)
-            frame = newer
-            missed += 1
         surface = access = tex = None
         try:
+            while True:  # drain to the newest queued frame
+                newer = self._next_frame()
+                if newer is None:
+                    break
+                w.close_winrt(frame)
+                frame = newer
+                missed += 1
             size = w.SizeInt32()
             frame.hr(w.FRAME_get_ContentSize, "ContentSize", (c_void_p,), ctypes.byref(size))
             when = ctypes.c_int64()

@@ -134,6 +134,6 @@ function renderMode(info) {
   const note = $("mode-note");
   note.hidden = !info.unavailable;
   note.textContent = info.unavailable
-    ? `Live output isn't available yet (${info.unavailable}). Everything else still saves.`
+    ? `Live output isn't available in this build yet, so the projector stays as it was. Everything else still saves. The service said: ${info.unavailable}.`
     : "";
 }

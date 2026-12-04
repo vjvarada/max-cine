@@ -34,8 +34,7 @@ export async function setMode(mode) {
     return true;
   } catch (err) {
     if (err.status === 503) {
-      unavailable = err.detail || "the live pipeline is not installed yet";
-      toast("Live output isn't available in this build yet. Your settings still save.", "info");
+      unavailable = err.detail || "the live pipeline is not installed yet"; // shown inline by the top bar
     } else {
       toast(describeError(err, LABEL[mode] || "That mode"), "error");
     }

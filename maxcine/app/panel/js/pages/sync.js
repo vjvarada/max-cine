@@ -46,7 +46,7 @@ function mount(body) {
     min: 0,
     max: 1000,
     step: 5,
-    inputMax: 2000,
+    inputMax: 5000,
     unit: "ms",
     hint: "Delays effects that follow the sound, such as pulses on a beat.",
     onInput: (v) => setAudio(Math.round(v), false),

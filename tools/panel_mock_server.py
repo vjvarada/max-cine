@@ -12,8 +12,9 @@ It mirrors the wire shapes and errors of maxcine/app/server.py (MC-6.1):
   rotation_deg}`, `tv_quad`, `wall_warp_quad`, `mask {dilation_px, feather_px}`. PATCH replaces
   whole top-level keys; `tv_rect` recomputes `tv_quad`; `tv_quad` alone drops `tv_rect`.
 - displays: `bounds {x, y, w, h}` and `native {w, h, hz}`.
-- config: today's schema only (`display_roles`, `delay_frames`, `intensity`, `safety`). Any other
-  key is a 422, as on the real server, until `--with-layers` admits `layers` and `audio`.
+- config: the schema on main (`display_roles`, `delay_frames`, `intensity`, `safety`, `audio`).
+  Any other key is a 422, as on the real server, until `--with-layers` admits `layers`
+  (a later slice adds it to the schema).
 - presets: a snapshot of the config, never the room profile. Names match NAME_RE.
 - errors: `{"error": code, "detail": text}` with 422 `validation`, 404 `not_found`,
   503 `unavailable` (`--mode-unavailable`, for live and calibrate) and 403 `forbidden_origin`.
@@ -45,8 +46,8 @@ WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 MODES = ("idle", "live", "calibrate")
 NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 _-]{0,63}$")
 PROFILE_PATCH_KEYS = {"tv_rect", "tv_quad", "wall_warp_quad", "mask"}
-CONFIG_KEYS = {"$schema", "display_roles", "delay_frames", "intensity", "safety"}
-FUTURE_CONFIG_KEYS = {"layers", "audio"}
+CONFIG_KEYS = {"$schema", "display_roles", "delay_frames", "intensity", "safety", "audio"}
+FUTURE_CONFIG_KEYS = {"layers"}
 MATCH_KEYS = {"edid_name", "connector", "device_name"}
 CONTENT_TYPES = {
     ".html": "text/html; charset=utf-8",
@@ -180,7 +181,6 @@ class MockApi:
             "safety": {"max_flashes_per_second": 3, "min_flash_interval_ms": 334, "damp_on_tv_flash": True},
         }
         if with_layers:
-            self.config["audio"] = {"delay_ms": 40}
             self.config["layers"] = {
                 "glow": {"enabled": True, "intensity": 0.7, "smoothing_ms": 250},
                 "edge_extend": {"enabled": False, "intensity": 0.5, "smoothing_ms": 120},
@@ -267,8 +267,10 @@ class MockApi:
             raise _invalid("intensity: must be a number from 0 to 1")
         if "audio" in cfg:
             a = cfg["audio"]
-            if not isinstance(a, dict) or set(a) - {"delay_ms"} or not _is_num(a.get("delay_ms", 0)):
-                raise _invalid("audio: takes only delay_ms, a number")
+            if not isinstance(a, dict) or set(a) - {"delay_ms", "output"}:
+                raise _invalid("audio: Additional properties are not allowed")
+            if "delay_ms" in a and not (_is_num(a["delay_ms"]) and 0 <= a["delay_ms"] <= 5000):
+                raise _invalid("audio/delay_ms: must be a number from 0 to 5000")
         for name, layer in (cfg.get("layers") or {}).items():
             if not isinstance(layer, dict) or set(layer) - {"enabled", "intensity", "smoothing_ms"}:
                 raise _invalid(f"layers/{name}: takes enabled, intensity and smoothing_ms")
@@ -665,9 +667,7 @@ def main(argv: list[str] | None = None) -> None:
     p = argparse.ArgumentParser(description="Mock of the Max Cine control API (MC-6.1), serving the panel.")
     p.add_argument("--host", default="127.0.0.1")
     p.add_argument("--port", type=int, default=8770)
-    p.add_argument(
-        "--with-layers", action="store_true", help="admit config.layers and config.audio (later slices)"
-    )
+    p.add_argument("--with-layers", action="store_true", help="admit config.layers (a later slice)")
     p.add_argument("--mode-unavailable", action="store_true", help="answer 503 to live and calibrate")
     p.add_argument("--quiet", action="store_true", help="do not log each request")
     args = p.parse_args(argv)

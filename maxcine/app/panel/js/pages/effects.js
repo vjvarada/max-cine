@@ -97,8 +97,10 @@ function layerPanel({ key, title, desc }) {
     onInput: (v) => change(key, { smoothing_ms: Math.round(v) }),
     onCommit: commit,
   });
-  intensity.range.setAttribute("aria-label", `${title} intensity`);
-  smoothing.range.setAttribute("aria-label", `${title} smoothing`);
+  intensity.input.setAttribute("aria-label", `${title} intensity`);
+  intensity.range.setAttribute("aria-label", `${title} intensity slider`);
+  smoothing.input.setAttribute("aria-label", `${title} smoothing`);
+  smoothing.range.setAttribute("aria-label", `${title} smoothing slider`);
   const root = el(
     "section",
     { class: "panel", "aria-labelledby": headId },

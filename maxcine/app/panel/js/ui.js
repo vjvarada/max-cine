@@ -90,7 +90,7 @@ export function rangeField({ label, min, max, step = 1, unit = "", scale = 1, hi
     step,
     inputmode: digits ? "decimal" : "numeric",
   });
-  const range = el("input", { type: "range", id, min, max, step, "aria-label": label });
+  const range = el("input", { type: "range", id, min, max, step, "aria-label": `${label} slider` });
   const hintNode = hint ? el("p", { class: "hint", id: `${id}-h` }, hint) : null;
   if (hintNode) {
     range.setAttribute("aria-describedby", hintNode.id);

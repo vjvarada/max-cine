@@ -7,7 +7,7 @@ import pytest
 
 from maxcine.render.core import FINAL_SLOT, STAGE_ORDER, FrameStats, MonitorError, MonitorInfo, Pipeline
 from maxcine.render.core.renderer import select_monitor
-from maxcine.render.core.stats import dropped_in
+from maxcine.render.core.stats import dropped_frames, dropped_strict
 
 
 class Recorder:
@@ -166,8 +166,34 @@ def test_steady_vsync_has_no_drops():
 def test_one_missed_vblank_counts_once_and_two_count_twice():
     s = run_stats([P] * 100 + [2 * P] + [P] * 100 + [3 * P] + [P] * 10).summary()
     assert s["dropped"] == 3
+    assert s["dropped_strict"] == 3
     assert s["late_intervals"] == 2
     assert s["vblank_deficit"] == 3
+
+
+def test_a_hitch_the_swap_queue_absorbs_is_not_a_drop():
+    # Measured on the BenQ: a 35 ms stall in poll_events, then the queued swaps return early.
+    hitch = [35.4e-3, 4.8e-3, 9.8e-3]
+    s = run_stats([P] * 100 + hitch + [P] * 100).summary()
+    assert sum(hitch) == pytest.approx(3 * P, abs=1e-3)
+    assert s["late_intervals"] == 1
+    assert s["dropped_strict"] == 1
+    assert s["dropped"] == 0
+    assert s["vblank_deficit"] == 0
+
+
+def test_a_long_stall_drops_what_the_queue_cannot_cover():
+    # A 74 ms stall (4.4 periods); the queue refills with 2 early swaps: 2 vblanks show no new frame.
+    stall = [74.1e-3, 1e-3, 1e-3]
+    s = run_stats([P] * 100 + stall + [P] * 100).summary()
+    assert s["dropped"] == 2
+    assert s["dropped_strict"] == 3
+    assert s["vblank_deficit"] == 2
+
+
+def test_late_clusters_close_together_are_counted_once_each_miss():
+    swaps = np.cumsum([0.0] + [P] * 50 + [2 * P] + [P] * 5 + [2 * P] + [P] * 50)
+    assert dropped_frames(swaps, P) == 2
 
 
 def test_jitter_under_one_and_a_half_periods_is_not_a_drop():
@@ -181,7 +207,7 @@ def test_warmup_is_excluded():
     s = stats.summary()
     assert s["dropped"] == 0
     assert s["warmup_frames_excluded"] > 0
-    assert stats.live_dropped == 0
+    assert stats.live_late == 0
 
 
 def test_frame_ms_is_the_larger_of_cpu_and_gpu():
@@ -193,5 +219,5 @@ def test_frame_ms_is_the_larger_of_cpu_and_gpu():
     assert s["cpu_ms"]["p50"] == pytest.approx(1.0)
 
 
-def test_dropped_in_rounds_long_intervals():
-    assert dropped_in(np.array([P, 2.4 * P, 2.6 * P, P]), P) == 1 + 2
+def test_dropped_strict_rounds_long_intervals():
+    assert dropped_strict(np.array([P, 2.4 * P, 2.6 * P, P]), P) == 1 + 2

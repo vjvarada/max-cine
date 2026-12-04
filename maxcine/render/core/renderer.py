@@ -113,7 +113,8 @@ def list_monitors() -> list[MonitorInfo]:
 
 
 def _norm_device(name: str) -> str:
-    return name.strip().upper().removeprefix("\\\\.\\")
+    """DISPLAY2 from the device name, tolerant of the backslashes a shell may add or eat."""
+    return re.sub(r"^[\\/.]+", "", name.strip()).upper()
 
 
 def select_monitor(selector: Any, monitors: Sequence[MonitorInfo]) -> MonitorInfo:
@@ -476,12 +477,13 @@ class Renderer:
     def close(self) -> None:
         if self._window is None:
             return
-        self.disable_spout()
-        for q in self._queries:
-            q.release()
-        self.presenter.release()
-        self.pipeline.release()
-        self._teardown_window()
+        try:
+            self.disable_spout()
+            self.presenter.release()
+            self.pipeline.release()
+            self._queries = []  # moderngl queries have no release; the context frees them
+        finally:
+            self._teardown_window()
 
     def __enter__(self) -> Renderer:
         return self

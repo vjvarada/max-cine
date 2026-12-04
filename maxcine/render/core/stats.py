@@ -2,11 +2,15 @@
 
 Definitions (they are printed with the numbers, so a reader does not have to guess):
 - interval: time between two consecutive returns from the buffer swap (vsync on).
-- dropped: for each interval longer than 1.5 refresh periods, round(interval / period) - 1 missed
-  vblanks. A late wake-up that the swap queue absorbs (a long interval, then a short one) can still
-  count, so this errs towards over-counting.
-- vblank_deficit: round(elapsed / period) - intervals, the cross-check over the whole run. It is
-  only as exact as the nominal refresh rate; `measured_hz` shows the real cadence.
+- late interval: an interval longer than 1.5 refresh periods (a hitch on the render thread).
+- dropped: vblanks that showed no new frame. The driver queues a few frames ahead, so a short
+  hitch is absorbed: the swaps after it return early until the queue is full again. So, around each
+  cluster of late intervals (+-LOCAL_WINDOW frames), dropped = round(span / period) - intervals in
+  the span. In steady state the queue is full, so the swaps in a span equal the frames shown in it.
+- dropped_strict: the upper bound, round(interval / period) - 1 for every late interval, as if no
+  queue absorbed anything.
+- vblank_deficit: round(elapsed / period) - intervals over the whole run. It is only as exact as the
+  nominal refresh rate; `measured_hz` shows the real cadence.
 - cpu_ms: CPU time from the top of the frame to the swap call (events, on_frame, stage submission,
   present). gpu_ms: GPU time of the pipeline and present, from a timer query.
   frame_ms: max(cpu_ms, gpu_ms), the cost that must fit inside a refresh period.
@@ -21,6 +25,7 @@ from typing import Any
 import numpy as np
 
 DROP_FACTOR = 1.5
+LOCAL_WINDOW = 10
 
 
 def _pct(values: np.ndarray, q: float) -> float | None:
@@ -32,11 +37,30 @@ def _round(v: float | None, nd: int = 3) -> float | None:
     return None if v is None else round(v, nd)
 
 
-def dropped_in(intervals_s: np.ndarray, period_s: float) -> int:
-    """Missed vblanks implied by the intervals (see the module docstring)."""
+def dropped_strict(intervals_s: np.ndarray, period_s: float) -> int:
+    """Upper bound: every late interval counts as missed vblanks (see the module docstring)."""
     iv = np.asarray(intervals_s, dtype=np.float64)
     late = iv[iv > DROP_FACTOR * period_s]
     return int(np.sum(np.maximum(np.rint(late / period_s) - 1, 1))) if late.size else 0
+
+
+def dropped_frames(swap_times_s: np.ndarray, period_s: float, window: int = LOCAL_WINDOW) -> int:
+    """Vblanks with no new frame: the local vblank deficit around each cluster of late intervals."""
+    swaps = np.asarray(swap_times_s, dtype=np.float64)
+    iv = np.diff(swaps)
+    late = np.flatnonzero(iv > DROP_FACTOR * period_s)
+    clusters: list[list[int]] = []
+    for i in late:
+        if clusters and i - clusters[-1][1] <= 2 * window:
+            clusters[-1][1] = int(i)
+        else:
+            clusters.append([int(i), int(i)])
+    total = 0
+    for first, last in clusters:
+        lo, hi = max(first - window, 0), min(last + window, iv.size - 1)
+        span = swaps[hi + 1] - swaps[lo]
+        total += max(int(round(span / period_s)) - (hi - lo + 1), 0)
+    return total
 
 
 class FrameStats:
@@ -53,7 +77,7 @@ class FrameStats:
         self.gpu_ms: list[float] = []
         self._first_swap: float | None = None
         self._first_counted: int | None = None
-        self.live_dropped = 0
+        self.live_late = 0
 
     @property
     def count(self) -> int:
@@ -67,9 +91,8 @@ class FrameStats:
         if self._first_counted is None and swap_time_s - self._first_swap >= self.warmup_s:
             self._first_counted = index
         elif self._first_counted is not None:
-            interval = swap_time_s - self.swap_times[-1]
-            if interval > DROP_FACTOR * self.period_s:
-                self.live_dropped += max(int(round(interval / self.period_s)) - 1, 1)
+            if swap_time_s - self.swap_times[-1] > DROP_FACTOR * self.period_s:
+                self.live_late += 1
         self.swap_times.append(swap_time_s)
         self.cpu_ms.append(cpu_ms)
         self.gpu_ms.append(math.nan)
@@ -102,14 +125,21 @@ class FrameStats:
         gpu = np.asarray(self.gpu_ms[first:], dtype=np.float64)
         frame = np.fmax(cpu, gpu)
         iv_ms = intervals * 1000
+        late = np.flatnonzero(intervals > DROP_FACTOR * self.period_s)
         return {
             **base,
             "frames": int(swaps.size),
             "warmup_frames_excluded": int(first),
             "seconds": round(elapsed, 3),
             "measured_hz": round(intervals.size / elapsed, 4) if elapsed > 0 else None,
-            "dropped": dropped_in(intervals, self.period_s),
-            "late_intervals": int(np.sum(intervals > DROP_FACTOR * self.period_s)),
+            "dropped": dropped_frames(swaps, self.period_s),
+            "dropped_strict": dropped_strict(intervals, self.period_s),
+            "late_intervals": int(late.size),
+            # When the late intervals ended (seconds after the first swap) and how long they were (ms).
+            "late_at": [
+                [round(float(swaps[i + 1] - self._first_swap), 3), round(float(intervals[i] * 1000), 1)]
+                for i in late[:20]
+            ],
             "vblank_deficit": int(round(elapsed / self.period_s)) - int(intervals.size),
             "interval_ms": {
                 "p1": _round(_pct(iv_ms, 1)),

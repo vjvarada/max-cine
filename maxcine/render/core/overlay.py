@@ -35,6 +35,10 @@ _GLYPHS = {
     "F": "11111 10000 10000 11110 10000 10000 10000",
     "G": "01110 10001 10000 10111 10001 10001 01111",
     "H": "10001 10001 10001 11111 10001 10001 10001",
+    "A": "01110 10001 10001 11111 10001 10001 10001",
+    "E": "11111 10000 10000 11110 10000 10000 11111",
+    "L": "10000 10000 10000 10000 10000 10000 11111",
+    "T": "11111 00100 00100 00100 00100 00100 00100",
     "M": "10001 11011 10101 10101 10001 10001 10001",
     "O": "01110 10001 10001 10001 10001 10001 01110",
     "P": "11110 10001 10001 11110 10000 10000 10000",
@@ -73,14 +77,23 @@ void main() {
 )
 
 
+_SCALED: dict[tuple[str, int], np.ndarray] = {}
+
+
+def _glyph(ch: str, scale: int) -> np.ndarray:
+    key = (ch, scale)
+    if key not in _SCALED:
+        _SCALED[key] = np.kron(_FONT.get(ch, _FONT[" "]), np.ones((scale, scale), dtype=bool))
+    return _SCALED[key]
+
+
 def draw_text(img: np.ndarray, x: int, y: int, text: str, color, scale: int = SCALE) -> None:
     """Draw text into an H x W x 4 float image (premultiplied), top-left at (x, y)."""
     for ch in text.upper():
-        glyph = _FONT.get(ch, _FONT[" "])
-        big = np.kron(glyph, np.ones((scale, scale), dtype=bool))
-        h, w = big.shape
-        region = img[y : y + h, x : x + w]
-        region[big[: region.shape[0], : region.shape[1]]] = color
+        if ch != " ":
+            big = _glyph(ch, scale)
+            region = img[y : y + big.shape[0], x : x + big.shape[1]]
+            region[big[: region.shape[0], : region.shape[1]]] = color
         x += (5 + 1) * scale
 
 
@@ -89,7 +102,7 @@ def _fmt(v: float | None) -> str:
 
 
 class FrameTimeOverlay:
-    """Top-left panel: fps, dropped frames, frame-time p50/p99 and a bar graph of recent frames."""
+    """Top-left panel: fps, late intervals, frame-time p50/p99 and a bar graph of recent frames."""
 
     name = "frame_time_overlay"
 
@@ -121,7 +134,7 @@ class FrameTimeOverlay:
             iv = np.diff(np.asarray(stats.swap_times[-self.history :])) * 1000
             fps = 1000.0 / float(np.mean(iv)) if iv.size else 0.0
             p50, p99 = (float(np.percentile(recent, q)) for q in (50, 99))
-            draw_text(img, 6, 6, f"FPS {fps:5.1f}  DROP {stats.live_dropped}", white)
+            draw_text(img, 6, 6, f"FPS {fps:5.1f}  LATE {stats.live_late}", white)
             draw_text(img, 6, 24, f"FRAME P50 {_fmt(p50)} MS", white)
             draw_text(img, 6, 42, f"FRAME P99 {_fmt(p99)} MS", white)
             self._graph(img, recent, stats.period_s * 1000)
@@ -140,13 +153,10 @@ class FrameTimeOverlay:
             np.array([[1.0, 0.3, 0.2, 1.0]]),
             np.array([[0.2, 0.9, 0.3, 1.0]]),
         )
-        rows = np.arange(GRAPH_H)[:, None]
-        for k in range(bar):
-            cols = left + np.arange(n) * bar + k
-            filled = rows >= (GRAPH_H - heights)[None, :]
-            region = img[top : top + GRAPH_H, cols]
-            region[filled] = np.broadcast_to(colors[None, :, :], (GRAPH_H, n, 4))[filled]
-            img[top : top + GRAPH_H, cols] = region
+        heights, colors = np.repeat(heights, bar), np.repeat(colors, bar, axis=0)
+        filled = np.arange(GRAPH_H)[:, None] >= (GRAPH_H - heights)[None, :]
+        region = img[top : top + GRAPH_H, left : left + n * bar]
+        np.copyto(region, colors[None, :, :], where=filled[:, :, None])
         for ms, color in ((self.budget_ms, (1.0, 0.8, 0.1, 1.0)), (period_ms, (0.4, 0.6, 1.0, 1.0))):
             y = top + GRAPH_H - int(min(ms / full_ms, 1.0) * GRAPH_H)
             img[min(y, top + GRAPH_H - 1), left : PANEL_W - left] = color

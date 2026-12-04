@@ -33,9 +33,13 @@ from maxcine.render.core.stats import FrameStats
 PRESENT_FS = """
 #version 330
 uniform sampler2D u_src;
+uniform int u_flip;  // 1: rotate 180 degrees, for a projector mounted upside down
 in vec2 v_uv;
 out vec4 f_color;
-void main() { f_color = vec4(texture(u_src, v_uv).rgb, 1.0); }
+void main() {
+    vec2 uv = u_flip == 1 ? vec2(1.0) - v_uv : v_uv;
+    f_color = vec4(texture(u_src, uv).rgb, 1.0);
+}
 """
 
 _DPI_AWARENESS_PER_MONITOR_V2 = -4
@@ -192,18 +196,28 @@ def default_room_profile(width: int = 1280, height: int = 720) -> dict[str, Any]
     }
 
 
+def output_flip(profile: dict[str, Any]) -> bool:
+    """True when the room profile asks for the output rotated 180 degrees (projector upside down)."""
+    deg = int(profile.get("output_rotation_deg", 0) or 0)
+    if deg not in (0, 180):
+        raise ValueError(f"output_rotation_deg must be 0 or 180, not {deg}")
+    return deg == 180
+
+
 class Presenter:
     """Stretches the final frame onto a framebuffer. It only resamples: it adds no content."""
 
     def __init__(self, ctx: moderngl.Context):
         self.ctx = ctx
         self._pass = FullscreenPass(ctx, PRESENT_FS)
+        self.flip = False  # rotate the presented frame 180 degrees (room profile output_rotation_deg)
 
     def present(self, texture: moderngl.Texture, target: moderngl.Framebuffer, size: tuple[int, int]) -> None:
         target.use()
         self.ctx.viewport = (0, 0, size[0], size[1])
         plain_state(self.ctx)
         texture.use(0)
+        self._pass.set("u_flip", 1 if self.flip else 0)
         self._pass.draw()
 
     def release(self) -> None:
@@ -370,12 +384,15 @@ class Renderer:
             geometry.dilate_quad(profile_tv_quad(profile), float(profile["mask"]["dilation_px"]))
         )
         geometry.homography(geometry.rect_quad(*self.render_size), profile["wall_warp_quad"])
+        output_flip(profile)
         self._ops.append(lambda: self._apply_profile(profile))
         if not self._running:
             self._run_ops()
 
     def _apply_profile(self, profile: dict[str, Any]) -> None:
         self.pipeline.set_room_profile(profile)
+        self._flip = output_flip(profile)
+        self.presenter.flip = self._flip
         self._apply_profile_inputs(profile)
 
     def _apply_profile_inputs(self, profile: dict[str, Any]) -> None:
@@ -452,7 +469,10 @@ class Renderer:
     def _to_output(self, x: float, y: float) -> tuple[float, float]:
         w, h = self._win_size
         ow, oh = self.output_size
-        return (x * ow / max(w, 1), y * oh / max(h, 1))
+        xo, yo = x * ow / max(w, 1), y * oh / max(h, 1)
+        if getattr(self, "_flip", False):  # the window shows the frame rotated 180 degrees
+            xo, yo = ow - xo, oh - yo
+        return (xo, yo)
 
     def _glfw_key(self, window, key, scancode, action, mods) -> None:
         if key == glfw.KEY_ESCAPE and action == glfw.PRESS:

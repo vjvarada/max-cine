@@ -9,6 +9,11 @@
   "additionalProperties": false,
   "properties": {
     "$schema": { "type": "string" },
+    "output_rotation_deg": {
+      "description": "180 rotates the whole projector output, for a projector mounted upside down. Every other coordinate stays as seen on the wall.",
+      "enum": [0, 180],
+      "default": 0
+    },
     "projector_resolution": {
       "type": "object",
       "required": ["width", "height"],

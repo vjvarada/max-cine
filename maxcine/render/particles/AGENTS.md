@@ -24,8 +24,12 @@ their environments on it (rain, snow, embers and so on).
 - **Texture layout.** A render-target pixel (x, y) lands on texel (x, H-1-y), the normal GL layout. A
   texture drawn with a standard full-screen quad shows the top at the top. CPU paths return (H, W, 4)
   arrays with row 0 at the top. Flip one to compare it with the other.
-- **Colour.** Premultiplied RGBA out. `draw()` blends with (ONE, ONE_MINUS_SRC_ALPHA) and leaves blending
-  disabled and the target bound.
+- **Colour.** Premultiplied RGBA out. `draw()` blends with (ONE, ONE_MINUS_SRC_ALPHA).
+- **GL state.** `draw()` switches off depth test and face culling, because the y flip reverses the quad
+  winding. It leaves blending disabled and the target bound, and restores nothing else. The layers do the
+  same: they leave their own framebuffer bound, and the caller binds its target afterwards.
+- **Fades.** `TvFrame.edge_fade` is 0 inside the TV and rises outside its edge. `border_fade` falls to 0
+  at the render-target border. Things that cross either one fade instead of popping.
 - **Camera motion on the wall** (`CameraFlow`). The wall moves the way the content moves, which is opposite the
   camera:
 

@@ -204,7 +204,7 @@ class MotionGridLayer:
             prog["u_border_px"].value = prm.border_px
             prog["u_color"].value = prm.color
             prog["u_intensity"].value = prm.intensity
-            ctx.disable(moderngl.BLEND)
+            ctx.disable(moderngl.BLEND | moderngl.DEPTH_TEST | moderngl.CULL_FACE)
             self._vao.render(moderngl.TRIANGLES, vertices=3)
         return self._tex
 

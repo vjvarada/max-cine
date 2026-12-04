@@ -110,3 +110,16 @@ def test_engine_draw_blends_over_and_keeps_target(ctx):
     s.release()
     fbo.release()
     tex.release()
+
+
+@pytest.mark.parametrize("name", list(LAYERS))
+def test_layers_draw_with_culling_and_depth_left_on(ctx, name):
+    # The y flip reverses the particle quads' winding: a caller's leftover culling must not drop them.
+    layer = LAYERS[name]()
+    layer.setup(ctx, (160, 90))
+    for i in range(45):
+        ctx.enable(moderngl.CULL_FACE | moderngl.DEPTH_TEST)
+        tex = layer.render(ctx, {"motion": MOTION}, i * DT, DT)
+    ctx.disable(moderngl.CULL_FACE | moderngl.DEPTH_TEST)
+    assert read_rgba(tex)[..., 3].max() > 0
+    layer.release()

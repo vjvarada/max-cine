@@ -73,7 +73,11 @@ class ParticleRenderer:
         )
 
     def draw(self, target: moderngl.Framebuffer, data: np.ndarray, softness: float) -> None:
-        """Draw (n, 7) instance rows over `target`. Leaves blending disabled and `target` bound."""
+        """Draw (n, 7) instance rows over `target`. Leaves blending disabled and `target` bound.
+
+        Depth test and face culling are switched off first: the y flip to GL space reverses the quad
+        winding, so culling left on by a caller would drop every particle.
+        """
         n = len(data)
         if n == 0:
             return
@@ -84,6 +88,7 @@ class ParticleRenderer:
         w, h = target.size
         self.program["u_size"].value = (float(w), float(h))
         self.program["u_softness"].value = float(np.clip(softness, 0.01, 1.0))
+        self.ctx.disable(moderngl.DEPTH_TEST | moderngl.CULL_FACE)
         self.ctx.enable(moderngl.BLEND)
         self.ctx.blend_func = moderngl.ONE, moderngl.ONE_MINUS_SRC_ALPHA
         self.vao.render(moderngl.TRIANGLE_STRIP, vertices=4, instances=n)

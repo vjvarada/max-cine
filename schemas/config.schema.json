@@ -28,6 +28,32 @@
       "minimum": 0,
       "maximum": 1
     },
+    "audio": {
+      "description": "Audio analysis settings. Optional.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "delay_ms": {
+          "description": "TV lag applied to the published audio features so the light matches what the TV plays. Not measured yet (MC-1.3); default 0.",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 5000,
+          "default": 0
+        },
+        "output": {
+          "description": "Which audio endpoint to capture. Never changes the Windows default device.",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "endpoint_name_contains": {
+              "description": "Case-insensitive substring of the output endpoint name, for example the TV name in 'LG TV (NVIDIA High Definition Audio)'. null follows the default render device.",
+              "type": ["string", "null"],
+              "default": null
+            }
+          }
+        }
+      }
+    },
     "safety": {
       "type": "object",
       "required": ["max_flashes_per_second", "min_flash_interval_ms", "damp_on_tv_flash"],

@@ -16,10 +16,10 @@ pytestmark = pytest.mark.skipif(sys.platform != "win32", reason="D3D11 is Window
 
 @pytest.fixture(scope="module")
 def gpu():
-    from maxcine.capture import _win as w
-    from maxcine.capture._gpu import GpuDownscaler
+    try:  # loads d3d11, dxgi and d3dcompiler_47; skip, not error, where they are missing
+        from maxcine.capture import _win as w
+        from maxcine.capture._gpu import GpuDownscaler
 
-    try:
         dev, ctx, _ = w.create_device(None, warp=True)
     except OSError as e:
         pytest.skip(f"no WARP device: {e}")

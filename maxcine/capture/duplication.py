@@ -157,6 +157,7 @@ class DuplicationSource(ThreadedSource):
         hr = self._dup.try_hr(w.DUP_AcquireNextFrame, (UINT, c_void_p, c_void_p),
                               timeout_ms, ctypes.byref(info), ctypes.byref(res))
         if hr == w.DXGI_ERROR_WAIT_TIMEOUT:
+            self._count("timeouts")
             return None
         if hr & 0x80000000:
             raise w.ComError(hr, "AcquireNextFrame")
@@ -165,6 +166,7 @@ class DuplicationSource(ThreadedSource):
         resource = w.Com(res.value) if res.value else None
         try:
             if info.LastPresentTime == 0 or resource is None:
+                self._count("pointer_only")
                 return None  # only the pointer moved: no new desktop image
             initial, self._fresh = self._fresh, False
             tex = resource.query(w.IID_ID3D11Texture2D, "QueryInterface(ID3D11Texture2D)")

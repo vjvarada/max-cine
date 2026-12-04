@@ -247,6 +247,7 @@ class FakeSource(ThreadedSource):
             raise OSError("access lost")
         if self.images <= 0:
             time.sleep(timeout_ms / 1000)
+            self._count("timeouts")
             return None
         self.images -= 1
         now = time.perf_counter_ns()
@@ -276,6 +277,7 @@ def test_static_screen_repeats_the_last_frame():
     src.start()
     try:
         assert _wait_for(lambda: src.stats()["timeouts"] >= 5)
+        assert src.stats()["no_new_image"] >= src.stats()["timeouts"]
         f1 = src.latest()
         time.sleep(0.05)
         f2 = src.latest()

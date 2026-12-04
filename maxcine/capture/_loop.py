@@ -58,7 +58,10 @@ class ThreadedSource:
         self._process = LatencyHistogram()
         self._recent_ts: deque[int] = deque(maxlen=121)
         self._counters = {
-            "timeouts": 0, "missed": 0, "errors": 0, "reopens": 0, "access_lost": 0, "protected": 0,
+            # no_new_image: every wait that published nothing. Of those, the backends count
+            # timeouts (nothing changed within timeout_ms) and pointer_only (only the cursor moved).
+            "no_new_image": 0, "timeouts": 0, "pointer_only": 0,
+            "missed": 0, "errors": 0, "reopens": 0, "access_lost": 0, "protected": 0,
         }
         self._last_error: str | None = None
         self._started_ns: int | None = None
@@ -171,7 +174,7 @@ class ThreadedSource:
                     continue
                 if grab is None:
                     with self._lock:
-                        self._counters["timeouts"] += 1
+                        self._counters["no_new_image"] += 1
                 else:
                     self._publish(grab)
                 if self.config.log_interval_s and time.monotonic() - last_log >= self.config.log_interval_s:

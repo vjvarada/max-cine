@@ -114,7 +114,8 @@ def report_line(t: float, src: CaptureSource, poller: Poller, prev: dict) -> str
         content = f"small_mean={f.small.mean():.1f} small_std={f.small.std():.1f}"
     return (
         f"t={t:6.1f}s frames={frames} fps={window_fps:5.1f} {s['latency_kind']} p50={lat['p50_ms']}ms "
-        f"p99={lat['p99_ms']}ms timeouts={s['timeouts']} missed={s['missed']} errors={s['errors']} "
+        f"p99={lat['p99_ms']}ms timeouts={s['timeouts']} pointer_only={s['pointer_only']} "
+        f"missed={s['missed']} errors={s['errors']} "
         f"{fmt_mem(mem)} {content}"
     )
 
@@ -235,7 +236,9 @@ def main() -> int:
         "latency_max_ms": f_lat["max_ms"],
         "process_p50_ms": f_proc["p50_ms"],
         "process_p99_ms": f_proc["p99_ms"],
+        "no_new_image": s["no_new_image"],
         "timeouts_static": s["timeouts"],
+        "pointer_only": s["pointer_only"],
         "missed": s["missed"],
         "errors": s["errors"],
         "reopens": s["reopens"],

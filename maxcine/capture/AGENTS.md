@@ -46,18 +46,24 @@ TV, on the NVIDIA GPU in Discrete mode, is not yet tested.
 
 1. **10 minutes at the refresh rate.** Desktop Duplication with `--animate`: 34 804 frames, 58.0 fps
    average against 60 Hz.
+   - The per-minute windows ranged from 53.1 to 60.0 fps.
+   - The lower windows coincide with GPU downscale-plus-readback p99 rising to about 17 ms (one
+     frame period) on this iGPU. The cause was not isolated.
    - Memory from warm-up (t=60 s) to the end: RSS 107.9 → 110.8 MB, private 836.8 → 838.3 MB, GPU
      local 67.1 → 67.1 MB.
-   - 40 `ACCESS_LOST` events, each recovered in place: 0 errors and 0 reopens.
+   - 40 `ACCESS_LOST` events, each recovered in place: 0 errors and 0 reopens. The cause is not
+     identified.
 2. **Delay logged.** Present-to-available over the same run: p50 4.82 ms, p99 22.0 ms. GPU
    downscale plus readback alone: p50 4.64 ms.
 3. **Forced fallback.** WGC with `--fallback --animate`: 58.7 fps over 120 s, cursor off, border
-   off. Over 300 s, memory from warm to end: RSS 113.2 → 115.8 MB, GPU local 102.3 → 102.3 MB.
-   Its frame time is the compositor's target display time, so present-to-available reads negative
-   (p50 about -4 ms).
+   off.
+   - Over 300 s, memory from warm to end: RSS 113.2 → 115.8 MB, GPU local 102.3 → 102.3 MB.
+   - WGC's frame time runs about 10 ms ahead of our acquire, so present-to-available reads negative
+     (p50 about -4 ms). Treat it as a frame label, not a delay.
 
 On a static screen, `latest()` repeats the same frame object: same index, same timestamp. A 60 s
-run without animation logged 445 timeouts and 6 324 repeat polls, with 0 invariant violations.
+run without animation gave 152 images, 461 true timeouts, 2 pointer-only acquires and 6 829 repeat
+polls, with 0 invariant violations.
 
 **Not exercised live:** an HDR (float16) desktop, because the panel is SDR. That path is covered on
 WARP in `tests/test_capture_gpu.py`.

@@ -129,6 +129,7 @@ class WgcSource(ThreadedSource):
         frame = self._next_frame()
         while frame is None:
             if time.perf_counter() >= deadline or self._stop.is_set():
+                self._count("timeouts")
                 return None
             time.sleep(_POLL_S)
             frame = self._next_frame()

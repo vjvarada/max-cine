@@ -8,7 +8,19 @@ import numpy as np
 import pytest
 
 from maxcine.profile import ProfileError, load_config
-from maxcine.render.layers.glow.zones import coarse_zones, edge_zones, glow_image, sample_bilinear
+from maxcine.render.layers.glow.zones import (
+    RING,
+    ROWS,
+    edge_ring,
+    edge_zones,
+    glow_image,
+    perimeter_fraction,
+    ring_levels,
+    ring_uv,
+    sample_bilinear,
+    tv_aspect,
+    zones_to_levels,
+)
 from maxcine.render.layers.shared.colour import SRGB8_TO_LINEAR, linear_to_srgb, srgb_to_linear
 from maxcine.render.layers.shared.geometry import apply_h, distance_outside, tv_height, wall_to_tv_uv
 from maxcine.render.layers.shared.letterbox import Bars
@@ -126,7 +138,16 @@ def test_distance_outside_is_zero_inside_and_rounded_at_corners():
 def test_uniform_frame_gives_uniform_zones_in_linear_light():
     z = edge_zones(np.full((144, 256, 3), 128, np.uint8), (0, 0, 1, 1))
     assert z.shape == (9, 16, 3)
-    assert np.allclose(z, SRGB8_TO_LINEAR[128])
+    border = np.ones((9, 16), bool)
+    border[1:-1, 1:-1] = False
+    assert np.allclose(z[border], SRGB8_TO_LINEAR[128])
+    assert np.all(z[~border] == 0)  # only the outer ring is computed: nothing samples the inside
+
+
+def test_cached_zone_to_level_matrix_equals_the_step_by_step_maths():
+    z = np.random.default_rng(1).random((9, 16, 3)).astype(np.float32)
+    for aspect in (16 / 9, 4 / 3, 2.0):
+        assert np.allclose(zones_to_levels(z, aspect), ring_levels(edge_ring(z, aspect)), atol=1e-5)
 
 
 def test_zones_skip_the_letterbox_bars():
@@ -147,9 +168,39 @@ def test_zones_keep_left_right_and_top_bottom_apart():
     assert z[-1, :, 2].min() > 0.99 and z[-1, :, 0].max() == 0
 
 
-def test_coarse_zones_keep_a_uniform_grid():
-    z = np.full((9, 16, 3), 0.3, np.float32)
-    assert np.allclose(coarse_zones(z), 0.3)
+def test_ring_walks_the_perimeter_clockwise_from_the_top_left():
+    uv = ring_uv(16 / 9)
+    assert uv.shape == (RING, 2)
+    assert uv[0, 1] == 0 and uv[0, 0] < 0.05  # starts on the top edge, near TL
+    assert uv[RING // 4, 0] > 0.5 and uv[RING // 4, 1] == 0  # still the top edge (it is the longest)
+    assert uv[-1, 0] == 0 and uv[-1, 1] < 0.1  # ends on the left edge, near TL
+    s = perimeter_fraction(uv, 16 / 9)
+    assert np.allclose(s, (np.arange(RING) + 0.5) / RING)
+
+
+def test_perimeter_fraction_is_continuous_round_each_corner():
+    a = 16 / 9
+    eps = 1e-6
+    for corner, (x, y) in {"tl": (0, 0), "tr": (1, 0), "br": (1, 1), "bl": (0, 1)}.items():
+        out = [x + (x - 0.5) * 0.6, y + (y - 0.5) * 0.6]  # diagonally out from the corner
+        near = [[x - eps, y], [x, y - eps], [x + eps, y], [x, y + eps], out]
+        f = perimeter_fraction(np.array(near, dtype=float), a)
+        gap = np.abs((f - f[-1] + 0.5) % 1.0 - 0.5)  # distance on the loop
+        assert np.all(gap < 1e-5), corner
+
+
+def test_ring_levels_keep_a_uniform_ring_and_level_0_is_the_ring():
+    ring = np.random.default_rng(3).random((RING, 3)).astype(np.float32)
+    levels = ring_levels(ring)
+    assert levels.shape == (ROWS, RING, 3)
+    assert np.allclose(levels[0], ring, atol=1e-6)
+    assert np.allclose(ring_levels(np.full((RING, 3), 0.3, np.float32)), 0.3, atol=1e-6)
+    # The widest level is close to the mean colour.
+    assert np.allclose(levels[-1], ring.mean(axis=0), atol=0.02)
+
+
+def test_tv_aspect_of_the_test_quad():
+    assert tv_aspect(QUAD) == pytest.approx(16 / 9)
 
 
 def test_bilinear_sample_matches_texel_centres():
@@ -162,39 +213,38 @@ def test_bilinear_sample_matches_texel_centres():
 # --- the glow image ----------------------------------------------------------------------------
 
 
-def _zones(value):
-    z = np.full((9, 16, 3), value, np.float32)
-    return z, coarse_zones(z)
+def _levels(zones):
+    return ring_levels(edge_ring(zones, tv_aspect(QUAD)))
+
+
+def _flat(value):
+    return _levels(np.full((9, 16, 3), value, np.float32))
 
 
 def test_intensity_zero_gives_black():
-    fine, coarse = _zones(1.0)
-    img = glow_image(fine, coarse, QUAD, SIZE, GlowSettings(intensity=0.0))
+    img = glow_image(_flat(1.0), QUAD, SIZE, GlowSettings(intensity=0.0))
     assert img.shape == (180, 320, 4)
     assert np.count_nonzero(img) == 0
 
 
 def test_glow_is_full_at_the_edge_and_falls_off():
-    fine, coarse = _zones(1.0)
     s = GlowSettings(intensity=1.0, reach=0.9)
-    near, far = glow_image(fine, coarse, QUAD, SIZE, s, pixels=np.array([[99, 80], [5, 80]]))
+    near, far = glow_image(_flat(1.0), QUAD, SIZE, s, pixels=np.array([[99, 80], [5, 80]]))
     assert near[3] == pytest.approx(1.0, abs=0.01)
     d_far = (100 - 5.5) / 67.5
     # The light (linear) is the falloff; alpha is its display encoding.
     assert srgb_to_linear(far[:3]) == pytest.approx([math.exp(-3 * (d_far / 0.9) ** 2)] * 3, rel=1e-6)
-    assert np.all(far[:3] <= far[3] + 1e-12)
+    assert np.all(far[:3] <= far[3] + 1e-6)
 
 
 def test_glow_colour_comes_from_the_nearest_edge():
     f = np.zeros((144, 256, 3), np.uint8)
     f[:, :128, 0] = 255  # left half red
     f[:, 128:, 2] = 255  # right half blue
-    fine = edge_zones(f, (0, 0, 1, 1))
-    left, right = glow_image(
-        fine, coarse_zones(fine), QUAD, SIZE, GlowSettings(), pixels=np.array([[97, 80], [223, 80]])
-    )
-    assert left[0] > 0.5 and left[2] == 0
-    assert right[2] > 0.5 and right[0] == 0
+    levels = _levels(edge_zones(f, (0, 0, 1, 1)))
+    left, right = glow_image(levels, QUAD, SIZE, GlowSettings(), pixels=np.array([[97, 80], [223, 80]]))
+    assert left[0] > 0.5 and left[2] < 0.01
+    assert right[2] > 0.5 and right[0] < 0.01
 
 
 # --- done-when 2 on the CPU reference: a hard cut makes no hard flash on the wall -----------------
@@ -205,8 +255,8 @@ def _wall_luminance(frames, dt, settings):
     ema = Ema((9, 16, 3))
     out = []
     for frame in frames:
-        fine = ema.update(edge_zones(frame, (0, 0, 1, 1)), dt, settings.smoothing_ms)
-        rgba = glow_image(fine, coarse_zones(fine), QUAD, SIZE, settings, pixels=PIXELS)
+        zones = ema.update(edge_zones(frame, (0, 0, 1, 1)), dt, settings.smoothing_ms)
+        rgba = glow_image(_levels(zones), QUAD, SIZE, settings, pixels=PIXELS)
         out.append(srgb_to_linear(rgba[:, :3]) @ np.array([0.2126, 0.7152, 0.0722]))
     return np.array(out)  # frames x pixels
 

@@ -13,6 +13,12 @@ from collections.abc import Sequence
 import numpy as np
 
 UNIT_SQUARE = np.array([[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]])
+FALLOFF_K = 3.0  # exp(-3) = 5%: the light is at 5% at `reach`
+
+
+def falloff(d: np.ndarray, reach: float) -> np.ndarray:
+    """Light weight (linear) at distance d, in TV heights, from the TV edge: 1 at the edge, 5% at reach."""
+    return np.exp(-FALLOFF_K * (np.asarray(d) / reach) ** 2)
 
 
 def as_quad(quad: Sequence[Sequence[float]] | np.ndarray) -> np.ndarray:
@@ -91,9 +97,13 @@ uniform mat3 u_wall_to_uv;   // wall pixel (y down) -> TV uv
 uniform vec2 u_quad[4];      // TV corners in wall pixels: TL, TR, BR, BL
 uniform float u_orient;      // +1 clockwise on screen, -1 counter-clockwise
 uniform float u_tv_h;        // TV height on the wall, in pixels
-uniform vec2 u_size;         // render target size in pixels
+uniform vec2 u_size;         // the layer's output size in pixels (wall space)
+uniform vec2 u_px_scale;     // output pixels per pixel of the target being drawn (2 at half res)
 
-vec2 wall_pixel() { return vec2(gl_FragCoord.x, u_size.y - gl_FragCoord.y); }
+vec2 wall_pixel() {
+    vec2 f = gl_FragCoord.xy * u_px_scale;
+    return vec2(f.x, u_size.y - f.y);
+}
 
 vec2 tv_uv(vec2 p) {
     vec3 h = u_wall_to_uv * vec3(p, 1.0);

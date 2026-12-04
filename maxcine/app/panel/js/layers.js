@@ -112,6 +112,16 @@ export const LAYERS = [
         ],
         default: "fill",
       },
+      {
+        key: "blur",
+        kind: "number",
+        label: "Blur",
+        min: 0,
+        max: 1,
+        step: 0.05,
+        default: 0.3,
+        hint: "0 is a sharp copy; higher is softer.",
+      },
     ],
   },
   {

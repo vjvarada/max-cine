@@ -71,3 +71,15 @@ def test_mirror_intensity_is_premultiplied(ctx):
     r, a = int(out[10, 96, 0]), int(out[10, 96, 3])
     assert abs(r - 128) <= 1 and abs(a - 128) <= 1
     src.release()
+
+
+def test_blur_softens_a_hard_edge(ctx):
+    src = _source(ctx)  # a hard red/blue edge across the middle
+    sharp = _render(ctx, MirrorLayer(MirrorSettings(enabled=True, blur=0.0)), src).astype(int)
+    soft = _render(ctx, MirrorLayer(MirrorSettings(enabled=True, blur=1.0)), src).astype(int)
+    col = 96
+    sharp_step = np.abs(np.diff(sharp[:, col, 0])).max()
+    soft_step = np.abs(np.diff(soft[:, col, 0])).max()
+    assert soft_step < 0.5 * sharp_step  # the edge is spread over several rows
+    assert tuple(soft[2, col, :3]) == (255, 0, 0)  # far from the edge the colour is unchanged
+    src.release()

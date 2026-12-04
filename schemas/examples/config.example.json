@@ -5,6 +5,10 @@
   },
   "delay_frames": 3,
   "intensity": 0.6,
+  "layers": {
+    "glow": { "intensity": 0.8, "smoothing_ms": 100, "reach": 0.9 },
+    "edge_extend": { "intensity": 0.7, "smoothing_ms": 100, "reach": 0.45, "blur": 0.5 }
+  },
   "safety": {
     "max_flashes_per_second": 3,
     "min_flash_interval_ms": 334,

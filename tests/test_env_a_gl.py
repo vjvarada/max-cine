@@ -90,7 +90,7 @@ def test_gl_parameter_changes_ease_in_without_a_step(ctx, name):
     assert read_rgba(tex)[..., 3].max() == 0.0
     layer.set_params(EnvParams(density=1.0, intensity=1.0))
     lums = [luminance(read_rgba(layer.render(ctx, moving(i), i * DT, DT))) for i in range(60)]
-    assert np.abs(np.diff(lums)).max() <= max(MAX_ABS_JUMP, 0.2 * lums[-1])
+    assert np.abs(np.diff(lums)).max() <= max(MAX_ABS_JUMP, 0.1 * lums[-1])
     assert np.mean(lums[:5]) < 0.2 * np.mean(lums[-10:])  # barely there in the first sixth of a second
     layer.release()
 

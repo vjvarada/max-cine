@@ -269,7 +269,7 @@ def test_parameter_changes_ease_in(name):
     first_90 = int(np.argmax(dens >= 0.9)) + 1
     assert first_90 * DT >= 0.5  # at least half a second to ease in
     assert dens[-1] > 0.99
-    assert np.abs(np.diff(lums)).max() <= max(MAX_ABS_JUMP, 0.2 * lums[-1])  # the picture follows, no step
+    assert np.abs(np.diff(lums)).max() <= max(MAX_ABS_JUMP, 0.1 * lums[-1])  # the picture follows, no step
     layer.set_params(EnvParams(density=0.0, intensity=0.0))  # and out again
     dens = []
     for i in range(60):
@@ -298,3 +298,14 @@ def test_tv_frame_default_is_used_without_a_quad():
     layer = make("snow")
     run(layer, 3)
     assert np.allclose(layer.tv.corners, TvFrame.default(SIZE).corners)
+
+
+@pytest.mark.parametrize("env_id", sorted(ENVIRONMENTS))
+def test_non_finite_params_never_stick(env_id):
+    """NaN or inf in EnvParams falls back to defaults, so a later valid set_params still shows the scene."""
+    nan, inf = float("nan"), float("inf")
+    bad = EnvParams(
+        density=nan, intensity=inf, palette=((nan, 0.5, inf),), wind=(nan, inf), camera_coupling=nan
+    )
+    p = bad.clamped()
+    assert all(np.isfinite(v) for v in (p.density, p.intensity, p.camera_coupling, *p.wind, *p.palette[0]))

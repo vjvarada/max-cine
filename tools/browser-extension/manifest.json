@@ -1,0 +1,14 @@
+{
+  "manifest_version": 3,
+  "name": "Max Cine video id reporter",
+  "version": "0.0.1",
+  "description": "Reports the current youtube.com video id to http://127.0.0.1:8765 only.",
+  "host_permissions": ["http://127.0.0.1:8765/*"],
+  "content_scripts": [
+    {
+      "matches": ["https://www.youtube.com/*"],
+      "js": ["content.js"],
+      "run_at": "document_idle"
+    }
+  ]
+}

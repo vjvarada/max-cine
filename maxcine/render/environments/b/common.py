@@ -30,7 +30,7 @@ from ..base import EnvParams
 
 MAX_DT = 0.1
 RAMP_S = 0.8  # a parameter change takes this long, smoothstep eased (zero slope at both ends)
-DENSITY_SOFT = 0.1  # density gates each particle by its seed over this soft band, so counts ease in
+DENSITY_SOFT = 0.6  # density gates each particle by its seed over this band, so each fades over >= 0.27 s
 TV_FADE = 0.08  # fade-in distance outside the TV edge, fraction of the TV width
 BORDER_FADE = 0.05  # fade-out distance inside the wall border, fraction of the wall height
 MAX_FLICKER_HZ = 1.0  # twinkle and flicker never exceed this, and are smooth sinusoids

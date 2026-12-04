@@ -14,6 +14,8 @@ dependencies = [
     "numpy>=2.5.5",
     "pyaudiowpatch>=0.2.12 ; sys_platform == 'win32'",
     "opencv-python-headless>=5.1.0.95",
+    "pillow>=10.0",  # tray icon image (pystray needs it)
+    "pystray>=0.19",  # tray icon; LGPL-3.0, used as a library
     "pyyaml>=6.0",
     "spoutgl>=0.1 ; sys_platform == 'win32'",
     "uvicorn>=0.55.0",
@@ -23,6 +25,9 @@ dependencies = [
     "winrt-windows-foundation-collections>=3.0 ; sys_platform == 'win32'",
     "winrt-windows-media-control>=3.0 ; sys_platform == 'win32'",
 ]
+
+[project.scripts]
+maxcine = "maxcine.app.cli:main"
 
 [dependency-groups]
 dev = [

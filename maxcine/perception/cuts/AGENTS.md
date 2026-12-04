@@ -20,3 +20,4 @@ MC-2.4 built: `CutDetector` (numpy only). `TransNetV2Detector` is a stub that ra
 Validated only on the synthetic clip `tools/synth_cuts.py`. Real-clip validation happens at the Rung 2 demo.
 Delay: a hard cut flags on its first frame. Two cases flag later: a cut with a brightness jump of 30 levels or more is held one frame to rule out a flash, and a gradual blend flags once it has progressed (about 0.2 to 0.4 s in).
 Limit: below luma std 8 a frame counts as black; a very dark real scene would be scored as a fade.
+Synthetic 10-minute results (`uv run python tools/synth_cuts.py --seed 1 7 11`; seed 1 was used for tuning): F1 0.878 / 0.875 / 0.908 with the matching rule in the tool's docstring. Under a strict rule (gradual only inside its span) F1 is 0.73 to 0.75. Weak spots: fast pan with a moving bright object (gradual false positives) and cross-fades, which can flag late.

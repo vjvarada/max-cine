@@ -1,0 +1,14 @@
+{
+  "$schema": "../schemas/config.schema.json",
+  "display_roles": {
+    "tv": { "device_name": "\\\\.\\DISPLAY1" },
+    "projector": { "edid_name": "BenQ G2420HD" }
+  },
+  "delay_frames": 0,
+  "intensity": 0.5,
+  "safety": {
+    "max_flashes_per_second": 3,
+    "min_flash_interval_ms": 334,
+    "damp_on_tv_flash": true
+  }
+}

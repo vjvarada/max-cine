@@ -17,7 +17,7 @@ from typing import Any
 
 import moderngl
 
-from maxcine.render.core.glutil import FullscreenPass, RenderTarget, plain_state
+from maxcine.render.core.glutil import BLIT_FS, FullscreenPass, RenderTarget, plain_state
 
 MIRROR_FS = """
 #version 330
@@ -25,10 +25,11 @@ uniform sampler2D u_src;
 uniform vec2 u_scale;      // the part of the picture shown, per axis (1 = all of it)
 uniform vec2 u_radius;     // blur radius in source uv (0 = sharp)
 uniform vec2 u_half_texel; // keeps taps off the border, where bilinear would wrap to the far edge
+uniform float u_lod;      // mip level the taps read (the blur's coarse part)
 uniform float u_intensity;
 in vec2 v_uv;
 out vec4 f_color;
-const int N = 32;          // golden-angle disc of taps: a soft, even blur with no grid pattern
+const int N = 24;          // golden-angle disc of taps over a mip level: smooth, heavy, cheap
 void main() {
     vec2 uv = (v_uv - 0.5) * u_scale + 0.5;
     vec3 c = vec3(0.0);
@@ -41,7 +42,7 @@ void main() {
             float a = float(i) * 2.39996323;
             float w = exp(-2.0 * r * r);  // Gaussian-like weight over the disc
             vec2 tap = clamp(uv + r * vec2(cos(a), sin(a)) * u_radius, u_half_texel, 1.0 - u_half_texel);
-            c += w * texture(u_src, tap).rgb;
+            c += w * textureLod(u_src, tap, u_lod).rgb;
             wsum += w;
         }
         c /= wsum;
@@ -50,7 +51,7 @@ void main() {
 }
 """
 
-MAX_BLUR = 0.04  # blur radius at blur = 1, as a fraction of the picture width
+MAX_LOD = 6.0  # blur = 1 reads mip level 6 (1/64 size) with taps 1.5 texels of that level apart
 
 FITS = ("fill", "stretch")
 
@@ -60,7 +61,7 @@ class MirrorSettings:
     enabled: bool = False
     intensity: float = 1.0
     fit: str = "fill"
-    blur: float = 0.3  # 0 sharp .. 1 very soft
+    blur: float = 0.5  # 0 sharp .. 1 very soft
 
     def clamped(self) -> MirrorSettings:
         return MirrorSettings(
@@ -102,6 +103,8 @@ class MirrorLayer:
         self.size = size
         self._target = RenderTarget.create(ctx, size)
         self._pass = FullscreenPass(ctx, MIRROR_FS)
+        self._blit = FullscreenPass(ctx, BLIT_FS)
+        self._copy: RenderTarget | None = None
 
     def render(self, ctx: moderngl.Context, inputs: dict[str, Any], t: float, dt: float) -> moderngl.Texture:
         s = self.settings.clamped()
@@ -111,23 +114,46 @@ class MirrorLayer:
         if not s.enabled or s.intensity <= 0.0 or src is None:
             self._target.fbo.clear(0.0, 0.0, 0.0, 0.0)
             return self._target.texture
+        if s.blur > 0.0:
+            src = self._mip_copy(ctx, src)
         src.use(0)
         self._pass.set("u_src", 0)
         self._pass.set("u_scale", fill_scale(src.size, self.size, s.fit))
         self._pass.set("u_intensity", s.intensity)
         w, h = src.size
-        r = s.blur * MAX_BLUR
-        self._pass.set("u_radius", (r, r * w / max(h, 1)))  # round in pixels
+        lod = s.blur * MAX_LOD
+        texels = 1.5 * 2.0**lod if s.blur > 0.0 else 0.0  # the disc radius, in source texels
+        self._pass.set("u_lod", lod)
+        self._pass.set("u_radius", (texels / max(w, 1), texels / max(h, 1)))
         self._pass.set("u_half_texel", (0.5 / max(w, 1), 0.5 / max(h, 1)))
         self._pass.draw()
         return self._target.texture
+
+    def _mip_copy(self, ctx: moderngl.Context, src: moderngl.Texture) -> moderngl.Texture:
+        """The source copied into a private texture with a mip chain (the shared input is not touched)."""
+        if self._copy is None or self._copy.size != src.size:
+            if self._copy is not None:
+                self._copy.release()
+            self._copy = RenderTarget.create(ctx, src.size)
+            self._copy.texture.repeat_x = self._copy.texture.repeat_y = False
+        self._copy.fbo.use()
+        plain_state(ctx)
+        src.use(0)
+        self._blit.set("u_src", 0)
+        self._blit.draw()
+        self._copy.texture.build_mipmaps()
+        self._target.fbo.use()
+        return self._copy.texture
 
     def release(self) -> None:
         if self.ctx is None:
             return
         self._pass.release()
+        self._blit.release()
         self._target.release()
+        if self._copy is not None:
+            self._copy.release()
         self.ctx = None
 
 
-__all__ = ["FITS", "MAX_BLUR", "MirrorLayer", "MirrorSettings", "fill_scale"]
+__all__ = ["FITS", "MAX_LOD", "MirrorLayer", "MirrorSettings", "fill_scale"]

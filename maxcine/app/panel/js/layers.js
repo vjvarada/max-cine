@@ -119,7 +119,7 @@ export const LAYERS = [
         min: 0,
         max: 1,
         step: 0.05,
-        default: 0.3,
+        default: 0.5,
         hint: "0 is a sharp copy; higher is softer.",
       },
     ],

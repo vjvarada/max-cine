@@ -89,7 +89,7 @@
             "enabled": { "type": "boolean", "default": false },
             "intensity": { "$ref": "#/$defs/layer_intensity", "default": 1.0 },
             "fit": { "enum": ["fill", "stretch"], "default": "fill" },
-            "blur": { "type": "number", "minimum": 0, "maximum": 1, "default": 0.3 }
+            "blur": { "type": "number", "minimum": 0, "maximum": 1, "default": 0.5 }
           }
         },
         "glow": {

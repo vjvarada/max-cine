@@ -187,6 +187,7 @@ The runs were on 2026-12-04, with other agents running GPU work in parallel.
 |---|---|---|---|---|
 | DD, 600 s, `--animate` | 34 804 / 58.0 avg | p50 4.82 ms, p99 22.0 ms, max 199 ms | p50 4.64, p99 16.6 ms | RSS 107.9 → 110.8 MB; private 836.8 → 838.3 MB; GPU local 67.1 → 67.1 MB |
 | WGC forced, 120 s, `--animate` | 7 049 / 58.7 avg | p50 -3.84 ms, p99 18.0 ms (see Timestamps) | p50 5.48, p99 17.8 ms | RSS 112.3 → 116.4 MB; private 837.7 → 839.3 MB; GPU local 102.3 → 102.3 MB |
+| WGC forced, 300 s, `--animate` | 15 238 / 50.8 avg | p50 -4.42 ms, p99 2.6 ms | p50 5.14, p99 11.0 ms | RSS 113.2 → 115.8 MB (flat at ~114.6 from 60 s to 270 s); private 836.9 → 838.3 MB; GPU local 102.3 → 102.3 MB |
 | DD, 60 s, no animation | 647 / 10.8 avg | p50 4.76 ms, p99 8.74 ms | p50 4.64 ms | RSS 90.9 → 94.1 MB; GPU local 67.1 → 67.1 MB |
 
 **DD 600 s run.**
@@ -196,7 +197,12 @@ The runs were on 2026-12-04, with other agents running GPU work in parallel.
   period, the p99 of acquire-to-available rose from about 9 ms to about 17 ms. This fits the Intel
   GPU being shared with the parallel GPU work. The poller still saw 34 442 distinct frames.
 
-**WGC run.** Cursor off: yes. Border off: yes. A longer memory check is below.
+**WGC runs.** Cursor off: yes. Border off: yes.
+
+- The 300 s run held 59-60 fps until about 200 s.
+- After that, the screen content changed (small-frame mean 35 → 216) and fps dropped to 17-39 for
+  about a minute, with 277 timeouts. This means the compositor presented less often. There were no
+  errors.
 
 **DD 60 s run without animation.** This shows the static-screen behaviour. The screen was mostly
 idle: 3.8 fps over the first 15 s. The run logged 445 timeouts, and the poller saw 647 distinct

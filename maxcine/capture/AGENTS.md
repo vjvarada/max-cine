@@ -51,8 +51,10 @@ TV, on the NVIDIA GPU in Discrete mode, is not yet tested.
    - 40 `ACCESS_LOST` events, each recovered in place: 0 errors and 0 reopens.
 2. **Delay logged.** Present-to-available over the same run: p50 4.82 ms, p99 22.0 ms. GPU
    downscale plus readback alone: p50 4.64 ms.
-3. **Forced fallback.** WGC with `--fallback --animate` for 120 s: 58.7 fps, cursor off, border
-   off. See `docs/capture.md` for the 5-minute memory check.
+3. **Forced fallback.** WGC with `--fallback --animate`: 58.7 fps over 120 s, cursor off, border
+   off. Over 300 s, memory from warm to end: RSS 113.2 → 115.8 MB, GPU local 102.3 → 102.3 MB.
+   Its frame time is the compositor's target display time, so present-to-available reads negative
+   (p50 about -4 ms).
 
 On a static screen, `latest()` repeats the same frame object: same index, same timestamp. A 60 s
 run without animation logged 445 timeouts and 6 324 repeat polls, with 0 invariant violations.

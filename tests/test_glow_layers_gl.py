@@ -238,6 +238,21 @@ def test_edge_extension_mirrors_outward(ctx):
     feed.close()
 
 
+def test_edge_extension_never_copies_the_middle_of_the_picture(ctx):
+    # A bright object in the middle of a dark picture must not appear on the wall: only the outer
+    # band is stretched outward, there is no mirrored copy of the picture beside the TV. The two
+    # pixels sit where a mirror image of the object would land (half a TV width / height out).
+    feed = Feed(ctx, [instant_edge(blur=0.0, reach=3.0, intensity=1.0)])
+    feed.show(
+        lambda v, u: np.where(
+            ((v > 0.3) & (v < 0.7) & (u > 0.3) & (u < 0.7))[..., None], [250, 250, 250], [10, 10, 10]
+        )
+    )
+    (img,) = feed.frame()
+    assert luminance(img, [(44, 73), (160, 12)]).max() < 0.05
+    feed.close()
+
+
 # --- letterbox ------------------------------------------------------------------------------------
 
 

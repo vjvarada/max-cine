@@ -161,7 +161,7 @@ class StateStore:
             return copy.deepcopy(self._profile)
 
     def patch_room_profile(self, patch: dict[str, Any]) -> dict[str, Any]:
-        allowed = {"tv_rect", "tv_quad", "wall_warp_quad", "mask"}
+        allowed = {"tv_rect", "tv_quad", "wall_warp_quad", "mask", "output_rotation_deg"}
         unknown = set(patch) - allowed
         if unknown or not patch:
             raise ValidationFailure(

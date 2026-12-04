@@ -1,4 +1,4 @@
-"""The edge-extension layer: the TV picture mirrored outward from each edge, heavily blurred.
+"""The edge-extension layer: the TV picture's outer band stretched outward from each edge, heavily blurred.
 
 Passes per frame, all small except the last:
 1. prep: crop the active picture (inside any letterbox bars) out of `tv_medium`, box-downsample it
@@ -31,6 +31,8 @@ from maxcine.render.layers.shared.settings import EdgeExtendSettings
 from maxcine.render.layers.shared.smoothing import ema_alpha
 
 LEVELS = ((160, 90), (80, 45), (40, 23), (20, 12))
+STRETCH_DEPTH = 0.5  # sampling depth into the picture, per unit of distance outside it
+STRETCH_BAND = 0.10  # the deepest the wall ever samples: the outer 10% of the picture
 LOD_GROWTH = 1.5  # pyramid levels added per `reach` of distance from the TV edge
 
 PREP_FS = (
@@ -111,9 +113,13 @@ void main() {{
     vec2 p = wall_pixel();
     vec2 uv = tv_uv(p);
     float d = distance_outside(p) / u_tv_h;
-    // Mirror once about each TV edge, back into the picture.
-    vec2 m = mix(uv, -uv, vec2(lessThan(uv, vec2(0.0))));
-    m = mix(m, 2.0 - uv, vec2(greaterThan(uv, vec2(1.0))));
+    // Stretch the picture's outer band outward (Ambilight-like), never a mirrored copy: the
+    // sampling depth into the picture grows with distance but stops at a thin band, so the far
+    // wall carries the edge colours, softly blurred, and no shapes from inside the picture.
+    vec2 o = max(-uv, 0.0) + max(uv - 1.0, 0.0);
+    vec2 depth = min(o * {STRETCH_DEPTH:.3f}, vec2({STRETCH_BAND:.3f}));
+    vec2 m = mix(uv, depth, vec2(lessThan(uv, vec2(0.0))));
+    m = mix(m, 1.0 - depth, vec2(greaterThan(uv, vec2(1.0))));
     m = clamp(m, 0.0, 1.0);
     vec2 st = vec2(m.x, 1.0 - m.y);  // pyramid textures are GL-native
     float lod = clamp(u_lod0 + u_lod_growth * d / u_reach, 0.0, {len(LEVELS) - 1:.1f});

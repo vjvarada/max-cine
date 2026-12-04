@@ -1,4 +1,3 @@
-import sys
 from types import SimpleNamespace
 
 import numpy as np
@@ -10,15 +9,6 @@ from tools import glow_preview, live_glow
 # --- live_glow --------------------------------------------------------------------------------------
 
 
-def test_live_glow_says_what_it_needs_and_exits_0(monkeypatch, capsys):
-    monkeypatch.setitem(sys.modules, "maxcine.render.core", None)  # still true after MC-1.5 merges
-    opened = []
-    monkeypatch.setattr(live_glow, "open_capture", lambda *a: opened.append(a))
-    assert live_glow.main([]) == 0
-    assert "live_glow needs MC-1.5 merged" in capsys.readouterr().out
-    assert opened == []  # it stops before capturing anything
-
-
 class FakeCapture:
     def __init__(self, frame=None):
         self.frame, self.calls = frame, []
@@ -27,7 +17,7 @@ class FakeCapture:
         return self.frame
 
     def stats(self):
-        return {"backend": "fake", "device": "\\.\DISPLAY1"}
+        return {"backend": "fake", "device": "\\.\DISPLAY1", "frames": 7200, "fps_avg": 59.9}
 
     def stop(self):
         self.calls.append("stop")
@@ -72,8 +62,10 @@ class FakeRenderer:
 
     log: list = []
 
-    def __init__(self, monitor, room_profile, *, require_gpu=None):
-        self.log.append(("Renderer", monitor.device_name, room_profile["projector_resolution"], require_gpu))
+    def __init__(self, monitor, room_profile, *, require_gpu=None, gpu_timing=True):
+        self.log.append(
+            ("Renderer", monitor.device_name, room_profile["projector_resolution"], require_gpu, gpu_timing)
+        )
         self.ctx = "ctx"
         self.gl_info = {"renderer": "fake GL"}
         self.render_size = (1280, 720)
@@ -107,7 +99,14 @@ class FakeRenderer:
         self.log.append(("run", seconds))
         for i in range(3):
             on_frame(i / 60, 1 / 60)
-        return {"measured_hz": 60.0, "seconds": 3.0, "frames": 180, "dropped": 0, "frame_ms": {}}
+        return {
+            "measured_hz": 60.0,
+            "seconds": 3.0,
+            "frames": 180,
+            "dropped": 0,
+            "dropped_strict": 0,
+            "frame_ms": {"p50": 3.0, "p99": 5.0, "max": 6.0},
+        }
 
 
 def test_live_glow_call_sequence_with_fakes(monkeypatch, capsys):
@@ -133,17 +132,16 @@ def test_live_glow_call_sequence_with_fakes(monkeypatch, capsys):
     capture = FakeCapture(_frame(1))
     opened = []
     uploads = []
+    monkeypatch.setattr(live_glow, "Renderer", FakeRenderer)
     monkeypatch.setattr(
-        live_glow,
-        "_render_core",
-        lambda: (FakeRenderer, lambda ctx, a, t=None: uploads.append(a.shape) or (t or object())),
+        live_glow, "upload_rgb", lambda ctx, a, t=None: uploads.append(a.shape) or (t or object())
     )
     monkeypatch.setattr(live_glow, "resolve_role", lambda cfg, role: out("TV" if role == "tv" else "PROJ"))
     monkeypatch.setattr(live_glow, "open_capture", lambda config: opened.append(config) or capture)
-    assert live_glow.main(["--seconds", "3", "--overlay"]) == 0
+    assert live_glow.main(["--seconds", "3", "--overlay", "--no-gpu-timing"]) == 0
     assert opened[0].device == "TV"
     assert FakeRenderer.log == [
-        ("Renderer", "PROJ", {"width": 1280, "height": 720}, None),
+        ("Renderer", "PROJ", {"width": 1280, "height": 720}, None, False),
         ("intensity", 0.5),  # config/standin.json
         ("add_layer", "glow"),
         ("add_layer", "edge_extend"),
@@ -153,7 +151,8 @@ def test_live_glow_call_sequence_with_fakes(monkeypatch, capsys):
     ]
     assert capture.calls == ["stop"]
     assert uploads == [(144, 256, 3), (360, 640, 3)]  # one new frame over 3 rendered frames
-    assert "60.0 Hz measured" in capsys.readouterr().out
+    printed = capsys.readouterr().out
+    assert "render: 60.0 Hz over 3.0 s" in printed and "capture: 59.9 fps average" in printed
 
 
 # --- glow_preview ------------------------------------------------------------------------------------

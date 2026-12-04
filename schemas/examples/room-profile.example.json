@@ -1,0 +1,7 @@
+{
+  "projector_resolution": { "width": 1920, "height": 1080 },
+  "tv_rect": { "cx": 960, "cy": 540, "width": 800, "height": 450, "rotation_deg": 0 },
+  "tv_quad": [[560, 315], [1360, 315], [1360, 765], [560, 765]],
+  "wall_warp_quad": [[0, 0], [1920, 0], [1920, 1080], [0, 1080]],
+  "mask": { "dilation_px": 6, "feather_px": 24 }
+}

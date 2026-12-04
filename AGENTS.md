@@ -124,3 +124,18 @@ Add the rules of your own organization below this line. Keep them out of the lin
 - This repository belongs to the **Hathi Labs** Metorite organization (`02cf1f16-10fe-4b99-8a22-7dfa7c2e5978`). Its board project is **Max Cine Projector** (`aaad65cf-46a0-4613-a86e-ecac80ea35d3`), under Product Development.
 - Use only the `metorite-hathi` MCP connection for this repository. Never write to any other Metorite connection from here.
 - Before the first write of a session, call `whoami` on `metorite-hathi` and confirm the member and organization. If the connection is missing or signed out, stop and tell the member.
+
+## Child DOX Index
+
+Each folder below holds an `AGENTS.md` that states what the module owns and what it must not do. Read the nearest one before you edit.
+
+| Path | Owns |
+|---|---|
+| [maxcine/capture/](maxcine/capture/AGENTS.md) | Frames from the TV source |
+| [maxcine/render/](maxcine/render/AGENTS.md) | moderngl renderer and the frame pipeline |
+| [maxcine/calib/](maxcine/calib/AGENTS.md) | Camera calibration and the room profile |
+| [maxcine/perception/](maxcine/perception/AGENTS.md) | Scene understanding of the TV content |
+| [maxcine/audio/](maxcine/audio/AGENTS.md) | Audio analysis signals |
+| [maxcine/gen/](maxcine/gen/AGENTS.md) | Still-image generation for the periphery |
+| [maxcine/player/](maxcine/player/AGENTS.md) | Prepared mode playback |
+| [maxcine/safety/](maxcine/safety/AGENTS.md) | The flash-safety limiter |

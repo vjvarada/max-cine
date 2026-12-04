@@ -1,0 +1,30 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+jobs:
+  check:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install
+        run: uv sync --locked
+      - name: Lint
+        run: uv run ruff check
+      - name: Test
+        run: uv run pytest
+      - name: Licence check
+        run: uv run python tools/check_licenses.py
+      - name: Plan-guard self-test
+        run: node .claude/hooks/plan-guard.test.mjs
+      - name: Premerge self-test
+        # Passes under Git Bash locally on Windows; the runner ships Git Bash.
+        run: bash scripts/premerge.test.sh
+        shell: bash

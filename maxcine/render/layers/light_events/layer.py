@@ -217,3 +217,13 @@ class LightEventsLayer:
         if float(self.levels.max()) <= 0.0:
             return np.zeros((h, w, 4), np.float32)
         return field_cpu(self.levels, self.size, self.centre, self.half, self.events.fire_phase)
+
+
+def light_events_layer(config: Mapping[str, Any] | None = None) -> LightEventsLayer:
+    """The layer with settings from the full config (`layers.light_events`), like `wall_light_layers`.
+
+    Add it above the glow layers; it needs the `audio_features` and `cut_state` inputs set on the
+    renderer (both optional).
+    """
+    block = ((config or {}).get("layers") or {}).get("light_events")
+    return LightEventsLayer(LightEventsConfig.from_dict(block))

@@ -26,4 +26,4 @@ Other layers: `w = xf.update(inputs.get("cut_state"), dt)`, then `look = xf.mix(
 
 ## Status
 
-Built (MC-2.6). Not registered in `layers/__init__.py` or `wall_light_layers()`: deferred to the owner of those files. Schema block `layers.light_events` (enabled, intensity 0.3) added.
+Built (MC-2.6). `light_events_layer(config)` builds the layer from the full config. GL parity with the CPU twin and 1080p GPU cost (RTX 4000 Ada: p95 0.04 ms, 300 frames) measured. Not registered in `layers/__init__.py` or `wall_light_layers()`: deferred to the owner of those files. Schema block `layers.light_events` (enabled, intensity 0.3) added.

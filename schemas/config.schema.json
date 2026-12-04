@@ -111,7 +111,8 @@
           }
         },
         "motion_grid": { "$ref": "#/$defs/motion_grid_layer" },
-        "particles": { "$ref": "#/$defs/particles_layer" }
+        "particles": { "$ref": "#/$defs/particles_layer" },
+        "light_events": { "$ref": "#/$defs/light_events_layer" }
       }
     }
   },
@@ -199,6 +200,15 @@
           "maximum": 1,
           "default": 0.3
         }
+      }
+    },
+    "light_events_layer": {
+      "description": "Lightning, explosion and fire flicker from sound and big moments, damped by TV flashes (MC-2.6).",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": { "type": "boolean", "default": true },
+        "intensity": { "type": "number", "minimum": 0, "maximum": 1, "default": 0.3 }
       }
     },
     "particles_layer": {

@@ -32,25 +32,57 @@ def solid(rgb: tuple[int, int, int], scale: float = 1.0) -> np.ndarray:
 
 
 def _frame(rgb: np.ndarray, i: int, t: float) -> CaptureFrame:
-    return CaptureFrame(small=rgb, medium=rgb, timestamp_ns=int(round(t * 1e9)), present_ns=None,
-                        source_size=(1920, 1080), frame_index=i, hdr=False)
+    return CaptureFrame(
+        small=rgb,
+        medium=rgb,
+        timestamp_ns=int(round(t * 1e9)),
+        present_ns=None,
+        source_size=(1920, 1080),
+        frame_index=i,
+        hdr=False,
+    )
 
 
-def _audio(t: float, lufs: float = _NO_AUDIO_LUFS, bass: float = 0.0, onset: float = 0.0,
-           bpm: float = 0.0, phase: float = 0.0) -> AudioFeatures:
-    return AudioFeatures(t=t, bpm=bpm, beat_phase=phase, beat_confidence=1.0 if bpm else 0.0,
-                         onset_strength=onset, momentary_lufs=lufs, short_term_lufs=lufs, bass_onset=bass)
+def _audio(
+    t: float,
+    lufs: float = _NO_AUDIO_LUFS,
+    bass: float = 0.0,
+    onset: float = 0.0,
+    bpm: float = 0.0,
+    phase: float = 0.0,
+) -> AudioFeatures:
+    return AudioFeatures(
+        t=t,
+        bpm=bpm,
+        beat_phase=phase,
+        beat_confidence=1.0 if bpm else 0.0,
+        onset_strength=onset,
+        momentary_lufs=lufs,
+        short_term_lufs=lufs,
+        bass_onset=bass,
+    )
 
 
 def default_quad(size: tuple[int, int]) -> list[list[float]]:
     w, h = size
     cx, cy, tw = w / 2, h * 0.4, w * 0.3
     th = tw * 9 / 16
-    return [[cx - tw / 2, cy - th / 2], [cx + tw / 2, cy - th / 2], [cx + tw / 2, cy + th / 2], [cx - tw / 2, cy + th / 2]]
+    return [
+        [cx - tw / 2, cy - th / 2],
+        [cx + tw / 2, cy - th / 2],
+        [cx + tw / 2, cy + th / 2],
+        [cx - tw / 2, cy + th / 2],
+    ]
 
 
-def iter_clip(name: str, seconds: float = 10.0, fps: int = 60, size: tuple[int, int] = (256, 128),
-              bpm: float = 150.0, shift: float = 0.0) -> Iterator[tuple[float, float, dict[str, Any]]]:
+def iter_clip(
+    name: str,
+    seconds: float = 10.0,
+    fps: int = 60,
+    size: tuple[int, int] = (256, 128),
+    bpm: float = 150.0,
+    shift: float = 0.0,
+) -> Iterator[tuple[float, float, dict[str, Any]]]:
     """`shift` offsets the event times (explosion, lightning) so tests can vary them."""
     if name not in SCENARIOS:
         raise ValueError(f"unknown scenario {name!r}; one of {SCENARIOS}")
@@ -62,7 +94,7 @@ def iter_clip(name: str, seconds: float = 10.0, fps: int = 60, size: tuple[int, 
         audio = None
         cut = None
         if name in ("strobe", "strobe_cool"):
-            # 10 Hz: 50 ms on, 50 ms off. The cool one starts dark: its first bright frame looks like lightning.
+            # 10 Hz: 50 ms on, 50 ms off. The cool one starts dark (first bright frame = lightning).
             on = int(t * 20) % 2 == (1 if name == "strobe_cool" else 0)
             rgb = solid(COOL_WHITE if name == "strobe_cool" and on else WHITE if on else BLACK)
             audio = _audio(t, -30.0)
@@ -87,7 +119,9 @@ def iter_clip(name: str, seconds: float = 10.0, fps: int = 60, size: tuple[int, 
             shot = int(t / 1.2)
             rgb = solid(cuts_colours[shot % len(cuts_colours)])
             first = i > 0 and int(((i - 1) * dt) / 1.2) != shot
-            cut = CutState(is_cut=first, shot_id=shot, score=1.0 if first else 0.0, shot_start_ns=int(shot * 1.2e9))
+            cut = CutState(
+                is_cut=first, shot_id=shot, score=1.0 if first else 0.0, shot_start_ns=int(shot * 1.2e9)
+            )
             audio = _audio(t, -28.0)
         else:  # click
             period = 60.0 / bpm
@@ -96,10 +130,14 @@ def iter_clip(name: str, seconds: float = 10.0, fps: int = 60, size: tuple[int, 
             bounce = 6.0 * (1.0 - ph)
             audio = _audio(t, -22.0 + bounce - 3.0, 1.0 if kick else 0.0, 1.0 if kick else 0.0, bpm, ph)
             rgb = solid(HOT, 0.9)
-        yield t, dt, {
-            "capture_frame": _frame(rgb, i, t),
-            "audio_features": audio,
-            "cut_state": cut,
-            "tv_quad_wall": quad,
-            "render_size": size,
-        }
+        yield (
+            t,
+            dt,
+            {
+                "capture_frame": _frame(rgb, i, t),
+                "audio_features": audio,
+                "cut_state": cut,
+                "tv_quad_wall": quad,
+                "render_size": size,
+            },
+        )

@@ -83,8 +83,11 @@ def field_cpu(levels, size, centre, half, phase) -> np.ndarray:
     d = np.hypot(dx, dy) / s
     t = np.clip((py - (centre[1] + 0.5 * half[1])) / (0.5 * s), 0.0, 1.0)
     yw = t * t * (3.0 - 2.0 * t)
-    n = (0.5 + 0.25 * np.sin(2 * np.pi * FIRE_FREQ[0] * px / w + phase[0])
-         + 0.25 * np.sin(2 * np.pi * FIRE_FREQ[1] * px / w + phase[1]))
+    n = (
+        0.5
+        + 0.25 * np.sin(2 * np.pi * FIRE_FREQ[0] * px / w + phase[0])
+        + 0.25 * np.sin(2 * np.pi * FIRE_FREQ[1] * px / w + phase[1])
+    )
     fields = (np.exp(-d * REACH[0]), np.exp(-d * REACH[1]), yw * np.exp(-d * REACH[2]) * n)
     rgb = sum(float(levels[i]) * fields[i][..., None] * COLOURS[i] for i in range(3))
     out = np.zeros((h, w, 4), np.float32)
@@ -95,8 +98,13 @@ def field_cpu(levels, size, centre, half, phase) -> np.ndarray:
 class LightEventsLayer:
     name = "light_events"
 
-    def __init__(self, config: LightEventsConfig | Mapping[str, Any] | None = None, *,
-                 dim: float = DEFAULT_DIM, damping: bool = True) -> None:
+    def __init__(
+        self,
+        config: LightEventsConfig | Mapping[str, Any] | None = None,
+        *,
+        dim: float = DEFAULT_DIM,
+        damping: bool = True,
+    ) -> None:
         cfg = config if isinstance(config, LightEventsConfig) else LightEventsConfig.from_dict(config)
         self.config = cfg
         self.enabled = cfg.enabled
@@ -136,7 +144,9 @@ class LightEventsLayer:
         self._prog["u_fq"].value = FIRE_FREQ
         self._prog["u_size"].value = tuple(float(v) for v in self.size)
 
-    def render(self, ctx: moderngl.Context, inputs: Mapping[str, Any], t: float, dt: float) -> moderngl.Texture:
+    def render(
+        self, ctx: moderngl.Context, inputs: Mapping[str, Any], t: float, dt: float
+    ) -> moderngl.Texture:
         self.advance(inputs, t, dt)
         return self.draw_gl(ctx)
 
@@ -168,12 +178,16 @@ class LightEventsLayer:
         self.gain += (target - self.gain) * (1.0 - np.exp(-dt / tau))
         look = tv_look(frame.small) if frame is not None else None
         blocked = self.use_damping and analysis.damping > BLOCK_DAMPING
-        raw = self.events.update(inputs.get("audio_features"), look, t, dt, blocked=blocked,
-                                 scale=1.0 - 0.5 * analysis.damping if self.use_damping else 1.0)
-        self.crossfade.update(inputs.get("cut_state"), dt)
-        self.levels = np.asarray(
-            self.crossfade.mix(raw * (self.gain * self.alpha)), np.float32
+        raw = self.events.update(
+            inputs.get("audio_features"),
+            look,
+            t,
+            dt,
+            blocked=blocked,
+            scale=1.0 - 0.5 * analysis.damping if self.use_damping else 1.0,
         )
+        self.crossfade.update(inputs.get("cut_state"), dt)
+        self.levels = np.asarray(self.crossfade.mix(raw * (self.gain * self.alpha)), np.float32)
         return self.levels
 
     # -- drawing --------------------------------------------------------------------------------

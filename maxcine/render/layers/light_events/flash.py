@@ -90,8 +90,13 @@ def frame_luminance(small: np.ndarray) -> np.ndarray:
     lum = SRGB8_TO_LINEAR[px] @ _LUMA
     h, w = lum.shape
     return np.array(
-        [lum.mean(), lum[: h // 2, : w // 2].mean(), lum[: h // 2, w // 2 :].mean(),
-         lum[h // 2 :, : w // 2].mean(), lum[h // 2 :, w // 2 :].mean()],
+        [
+            lum.mean(),
+            lum[: h // 2, : w // 2].mean(),
+            lum[: h // 2, w // 2 :].mean(),
+            lum[h // 2 :, : w // 2].mean(),
+            lum[h // 2 :, w // 2 :].mean(),
+        ],
         np.float64,
     )
 

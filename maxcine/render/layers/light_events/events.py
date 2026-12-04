@@ -122,8 +122,9 @@ class LightEvents:
         self.starts.append((NAMES[kind], t))
         return True
 
-    def update(self, audio: Any, look: TvLook | None, t: float, dt: float, blocked: bool = False,
-               scale: float = 1.0) -> np.ndarray:
+    def update(
+        self, audio: Any, look: TvLook | None, t: float, dt: float, blocked: bool = False, scale: float = 1.0
+    ) -> np.ndarray:
         """Advance one frame. `audio` and `look` may be None (that input is then neutral).
 
         `blocked` stops new starts (flashing TV); `scale` (0..1) weights the strength of a start.
@@ -132,7 +133,11 @@ class LightEvents:
         dt = float(np.clip(np.nan_to_num(dt, nan=0.0), 0.0, 0.25))
         self._t = t
         bass = float(np.clip(np.nan_to_num(getattr(audio, "bass_onset", 0.0)), 0.0, 1.0))
-        lufs = _lufs(float(getattr(audio, "momentary_lufs", SILENCE_LUFS))) if audio is not None else SILENCE_LUFS
+        lufs = (
+            _lufs(float(getattr(audio, "momentary_lufs", SILENCE_LUFS)))
+            if audio is not None
+            else SILENCE_LUFS
+        )
         hit = bass >= 0.5 > self._bass_prev
         self._bass_prev = bass
         prior_hits = sum(1 for h in self._bass_hits if t - h <= 2.0)
@@ -155,11 +160,17 @@ class LightEvents:
             r, g, b = (float(v) for v in look.rgb)
             if hit and bass >= BASS_HIT and prior_hits <= KICK_DENSITY_MAX:
                 self._pending = (t + PENDING_S, bass)  # momentary LUFS lags the hit by a few frames
-            if (self._pending[0] >= t and jump >= LOUDNESS_JUMP_LU and look.luma >= BRIGHT_EXPLOSION):
+            if self._pending[0] >= t and jump >= LOUDNESS_JUMP_LU and look.luma >= BRIGHT_EXPLOSION:
                 if self._start(EXPLOSION, t, scale * self._pending[1]):
                     self._pending = (-1e9, 0.0)
-            elif (look.luma >= BRIGHT_LIGHTNING and luma_jump >= LIGHTNING_JUMP and bass < LIGHTNING_MAX_BASS
-                  and b > r * 1.05 and b >= g * 0.95 and not self.env[LIGHTNING].active):
+            elif (
+                look.luma >= BRIGHT_LIGHTNING
+                and luma_jump >= LIGHTNING_JUMP
+                and bass < LIGHTNING_MAX_BASS
+                and b > r * 1.05
+                and b >= g * 0.95
+                and not self.env[LIGHTNING].active
+            ):
                 self._start(LIGHTNING, t, scale)
 
         # fire: sustained warm edge colours and mid loudness

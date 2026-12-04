@@ -20,6 +20,7 @@ class ParticlesConfig:
     drift_px_s: float = 6.0  # gentle turbulence drift, px/s at 1080 lines
     softness: float = 0.6  # 0 hard disc .. 1 soft from the centre
     edge_fade: float = 0.08  # fade-in distance outside the TV edge, fraction of the TV width
+    border_fade: float = 0.1  # fade-out distance inside the target's border, fraction of its height
     colors: tuple[tuple[float, float, float], ...] = ((1.0, 0.96, 0.88), (0.88, 0.94, 1.0))
     response_s: float = 0.12  # easing time constant of the camera motion, s
     min_confidence: float = 0.3  # below this the motion eases to zero

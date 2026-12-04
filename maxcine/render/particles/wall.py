@@ -22,6 +22,17 @@ def smoothstep(e0: float, e1: float, x: np.ndarray | float) -> np.ndarray:
     return t * t * (3.0 - 2.0 * t)
 
 
+def border_fade(pts: np.ndarray, size: tuple[int, int], fade_px: float) -> np.ndarray:
+    """1 inside the render target, falling smoothly to 0 at its border over `fade_px`.
+
+    Things that move out of frame fade out first instead of vanishing at the edge.
+    """
+    pts = np.asarray(pts, dtype=np.float64)
+    w, h = size
+    d = np.minimum(np.minimum(pts[..., 0], w - pts[..., 0]), np.minimum(pts[..., 1], h - pts[..., 1]))
+    return smoothstep(0.0, max(fade_px, 1e-3), d)
+
+
 @dataclass(frozen=True)
 class TvFrame:
     """The TV quad in render-target pixels, with the derived centre, size, axes and edges."""

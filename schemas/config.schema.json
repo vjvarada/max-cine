@@ -175,6 +175,12 @@
           "minimum": 0,
           "default": 0.08
         },
+        "border_fade": {
+          "description": "Fade-out distance inside the render target's border, as a fraction of its height.",
+          "type": "number",
+          "minimum": 0,
+          "default": 0.1
+        },
         "colors": {
           "description": "Palette; each particle takes one colour at birth.",
           "type": "array",

@@ -26,7 +26,7 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
-from maxcine.render.particles import CameraFlow, smoothstep
+from maxcine.render.particles import CameraFlow, border_fade, smoothstep
 
 
 def _rot(a: float) -> np.ndarray:
@@ -107,8 +107,7 @@ def grid_alpha(params: GridParams) -> np.ndarray:
     e = params.edges  # same signed distance as TvFrame.outside_distance
     dist = ((p[..., None, 0] - e[:, 0]) * e[:, 2] + (p[..., None, 1] - e[:, 1]) * e[:, 3]).max(axis=-1)
     fade = smoothstep(0.0, max(params.fade_px, 1e-3), dist)
-    border = np.minimum(np.minimum(p[..., 0], w - p[..., 0]), np.minimum(p[..., 1], h - p[..., 1]))
-    fade = fade * smoothstep(0.0, max(params.border_px, 1e-3), border)
+    fade = fade * border_fade(p, params.size, params.border_px)
     s = 2.0**params.frac
     r = p - np.asarray(params.centre) - np.asarray(params.offset)
     ca, sa = math.cos(params.angle), math.sin(params.angle)

@@ -134,10 +134,17 @@ img = rain.rasterize((w, h), alpha=intensity)  # CPU twin, for tests and headles
 
 - The simulation runs in NumPy on the CPU. Only drawing is on the GPU (instanced quads; per frame, one buffer
   upload of 28 bytes per particle). The GPU time is the draw.
-- The CPU cost grows with the count: see `uv run python -m tools.motion_layers_bench`. The numbers are in the
-  MC-2.5 report.
-  - Up to about 20k particles fits a 60 fps frame comfortably.
-  - Above that, move the update to the GPU (transform feedback) behind the same `update`/`draw` API.
+- The CPU cost grows with the count. Measured with `uv run python -m tools.motion_layers_bench` at 1920x1080,
+  with gravity, turbulence and camera wind (2026-12-04, Intel RaptorLake-S iGPU, laptop CPU, medians):
+
+  | Particles | CPU update | CPU draw and upload | GPU draw |
+  |---|---|---|---|
+  | 1k | 0.26 ms | 0.08 ms | 0.04 ms |
+  | 10k | 1.6 ms | 0.37 ms | 0.18 ms |
+  | 50k | 10.3 ms | 2.8 ms | 0.80 ms |
+
+  - About 10k particles costs about 2 ms of CPU a frame.
+  - Well above that, move the update to the GPU (transform feedback) behind the same `update`/`draw` API.
 - `rasterize()` loops over the particles in Python. Use it for tests and previews (hundreds of particles), not
   in a frame loop.
 

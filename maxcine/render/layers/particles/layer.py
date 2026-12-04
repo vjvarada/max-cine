@@ -22,6 +22,7 @@ from maxcine.render.particles import (
     ParticleSystem,
     Turbulence,
     TvFrame,
+    border_fade,
 )
 
 from .config import ParticlesConfig
@@ -120,9 +121,10 @@ class ParticlesLayer:
         self.system.update(dt)
 
     def weights(self) -> np.ndarray:
-        """Per-particle alpha: faded out near and inside the TV, brighter when near."""
+        """Per-particle alpha: faded out near and inside the TV and at the border, brighter when near."""
         p = self.system.particles
         fade = self.tv.edge_fade(p.pos, self.config.edge_fade * self.tv.width)
+        fade = fade * border_fade(p.pos, self.size, self.config.border_fade * self.size[1])
         lo, hi = NEAR_ALPHA
         return fade * (lo + (hi - lo) * p.depth)
 

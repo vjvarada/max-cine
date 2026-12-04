@@ -6,7 +6,7 @@ from .emitters import BoxEmitter, Emitter, LineEmitter, PointEmitter
 from .forces import CameraWind, Drag, Force, Gravity, Turbulence, Wind
 from .state import FIELDS, Particles
 from .system import ParticleSystem
-from .wall import TvFrame, smoothstep
+from .wall import TvFrame, border_fade, smoothstep
 
 __all__ = [
     "FIELDS",
@@ -26,6 +26,7 @@ __all__ = [
     "Turbulence",
     "TvFrame",
     "Wind",
+    "border_fade",
     "confidence_gate",
     "smoothstep",
 ]

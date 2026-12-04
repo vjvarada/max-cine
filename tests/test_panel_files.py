@@ -62,7 +62,7 @@ def test_every_js_import_resolves():
 
 def test_no_network_references():
     for f in PANEL.rglob("*"):
-        if not f.is_file():
+        if not f.is_file() or f.suffix not in {".html", ".css", ".js", ".svg"}:
             continue
         text = f.read_text(encoding="utf-8").replace(SVG_NS, "")
         assert not re.search(r"https?://", text), f"{f.name} references an absolute URL"

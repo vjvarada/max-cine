@@ -163,7 +163,10 @@ async function assign(role, i) {
   render();
   if (next.tv === null || next.projector === null || next.tv === next.projector) return;
 
-  const body = { tv: matchFor(list[next.tv], list), projector: matchFor(list[next.projector], list) };
+  // Keep the saved match of a role that still points at the same output; write a new one otherwise.
+  const savedMatch = readConfig(store.state.config).roles;
+  const keep = (r) => (saved[r] === next[r] && savedMatch[r] ? savedMatch[r] : matchFor(list[next[r]], list));
+  const body = { tv: keep("tv"), projector: keep("projector") };
   saving = true;
   dom.status.textContent = "Saving…";
   try {

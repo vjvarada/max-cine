@@ -137,10 +137,12 @@ export function matchFor(d, all) {
   return { device_name: d.device };
 }
 
+const MATCH_WORDS = { edid_name: "name", device_name: "device", connector: "connector" };
+
 export function describeMatch(match) {
   if (!match) return "";
   return Object.entries(match)
-    .map(([k, v]) => `${k.replace("_name", "").replace("_", " ")} “${v}”`)
+    .map(([k, v]) => `${MATCH_WORDS[k] || k} “${String(v).replace(/^\\\\\.\\/, "")}”`)
     .join(", ");
 }
 

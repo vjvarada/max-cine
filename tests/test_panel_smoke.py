@@ -275,6 +275,21 @@ def test_every_page_works_wide(browser, mock, shots):
     assert not problems, problems
 
 
+def test_display_roles_keep_the_match_of_an_unchanged_role(browser, mock, shots):
+    srv, url = mock()
+    lg_tv = {"device_name": "\\\\.\\DISPLAY2"}
+    srv.api.config["display_roles"] = {"tv": lg_tv, "projector": {"edid_name": "Gone"}}
+    page, problems = open_page(browser, url + "#/displays", WIDE)
+    assert "isn't connected" in page.inner_text("#page-displays .note")
+    page.screenshot(path=str(shots / "wide-displays-missing-projector.png"), full_page=True)
+    page.locator(".output").nth(2).get_by_role("button", name="Use as projector").click()
+    put = wait_for(lambda: writes(srv, "PUT", "/api/config/display_roles"))
+    assert put[-1][2] == {"tv": lg_tv, "projector": {"edid_name": "BenQ W2700"}}
+    page.wait_for_selector("#page-displays .note", state="detached")
+    page.close()
+    assert not problems, problems
+
+
 def test_layers_save_when_the_service_has_them(browser, mock):
     srv, url = mock(with_layers=True)
     page, problems = open_page(browser, url + "#/effects", WIDE)

@@ -28,40 +28,6 @@
       "minimum": 0,
       "maximum": 1
     },
-    "layers": {
-      "description": "Optional settings for the wall layers. A missing block or key takes its default.",
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "glow": {
-          "description": "Soft light from the colours just inside the TV edge.",
-          "type": "object",
-          "additionalProperties": false,
-          "properties": {
-            "intensity": { "$ref": "#/$defs/layer_intensity", "default": 0.8 },
-            "smoothing_ms": { "$ref": "#/$defs/layer_smoothing_ms", "default": 100 },
-            "reach": { "$ref": "#/$defs/layer_reach", "default": 0.9 }
-          }
-        },
-        "edge_extend": {
-          "description": "The TV picture mirrored outward from each edge, heavily blurred.",
-          "type": "object",
-          "additionalProperties": false,
-          "properties": {
-            "intensity": { "$ref": "#/$defs/layer_intensity", "default": 0.7 },
-            "smoothing_ms": { "$ref": "#/$defs/layer_smoothing_ms", "default": 100 },
-            "reach": { "$ref": "#/$defs/layer_reach", "default": 0.45 },
-            "blur": {
-              "description": "Blur at the TV edge: 0 is soft, 1 is very soft. It always grows with distance.",
-              "type": "number",
-              "minimum": 0,
-              "maximum": 1,
-              "default": 0.5
-            }
-          }
-        }
-      }
-    },
     "audio": {
       "description": "Audio analysis settings. Optional.",
       "type": "object",
@@ -109,6 +75,42 @@
           "type": "boolean"
         }
       }
+    },
+    "layers": {
+      "description": "Per-layer settings. Optional; every key left out takes the layer's default.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "glow": {
+          "description": "Soft light from the colours just inside the TV edge.",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "intensity": { "$ref": "#/$defs/layer_intensity", "default": 0.8 },
+            "smoothing_ms": { "$ref": "#/$defs/layer_smoothing_ms", "default": 100 },
+            "reach": { "$ref": "#/$defs/layer_reach", "default": 0.9 }
+          }
+        },
+        "edge_extend": {
+          "description": "The TV picture mirrored outward from each edge, heavily blurred.",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "intensity": { "$ref": "#/$defs/layer_intensity", "default": 0.7 },
+            "smoothing_ms": { "$ref": "#/$defs/layer_smoothing_ms", "default": 100 },
+            "reach": { "$ref": "#/$defs/layer_reach", "default": 0.45 },
+            "blur": {
+              "description": "Blur at the TV edge: 0 is soft, 1 is very soft. It always grows with distance.",
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1,
+              "default": 0.5
+            }
+          }
+        },
+        "motion_grid": { "$ref": "#/$defs/motion_grid_layer" },
+        "particles": { "$ref": "#/$defs/particles_layer" }
+      }
     }
   },
   "$defs": {
@@ -129,6 +131,148 @@
       "type": "number",
       "exclusiveMinimum": 0,
       "maximum": 3
+    },
+    "rgb": {
+      "type": "array",
+      "items": { "type": "number", "minimum": 0, "maximum": 1 },
+      "minItems": 3,
+      "maxItems": 3
+    },
+    "range": {
+      "description": "[low, high], low <= high.",
+      "type": "array",
+      "items": { "type": "number", "minimum": 0 },
+      "minItems": 2,
+      "maxItems": 2
+    },
+    "motion_grid_layer": {
+      "description": "IllumiRoom-style lattice that moves with the film's camera (MC-2.5).",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": { "type": "boolean", "default": true },
+        "intensity": { "type": "number", "minimum": 0, "maximum": 1, "default": 0.15 },
+        "style": { "enum": ["lines", "dots"], "default": "lines" },
+        "spacing": {
+          "description": "Lattice spacing at rest, as a fraction of the TV width.",
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "default": 0.1
+        },
+        "line_width_px": {
+          "description": "Line width at rest, px at 1080 lines.",
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "default": 1.5
+        },
+        "dot_radius_px": {
+          "description": "Dot radius at rest, px at 1080 lines.",
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "default": 2.5
+        },
+        "edge_fade": {
+          "description": "Fade-in distance outside the TV edge, as a fraction of the TV width.",
+          "type": "number",
+          "minimum": 0,
+          "default": 0.15
+        },
+        "border_fade": {
+          "description": "Fade-out distance inside the render target's border, as a fraction of its height.",
+          "type": "number",
+          "minimum": 0,
+          "default": 0.1
+        },
+        "color": { "$ref": "#/$defs/rgb", "default": [0.85, 0.9, 1.0] },
+        "response_s": {
+          "description": "Easing time constant of the camera motion, s.",
+          "type": "number",
+          "minimum": 0,
+          "default": 0.12
+        },
+        "min_confidence": {
+          "description": "Below this motion confidence the motion eases to zero.",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "default": 0.3
+        }
+      }
+    },
+    "particles_layer": {
+      "description": "Sparse dust and bokeh carried by the film's camera, with parallax (MC-2.5).",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": { "type": "boolean", "default": true },
+        "intensity": { "type": "number", "minimum": 0, "maximum": 1, "default": 0.2 },
+        "count": {
+          "description": "Live particles kept on the wall.",
+          "type": "integer",
+          "minimum": 0,
+          "default": 120
+        },
+        "size_px": {
+          "description": "Radius far..near, px at 1080 lines.",
+          "$ref": "#/$defs/range",
+          "default": [1.5, 6.0]
+        },
+        "lifetime_s": {
+          "description": "Lifetime range, s.",
+          "$ref": "#/$defs/range",
+          "default": [5.0, 10.0]
+        },
+        "parallax": {
+          "description": "Camera-motion multiplier far..near: near particles move faster.",
+          "$ref": "#/$defs/range",
+          "default": [0.35, 1.6]
+        },
+        "drift_px_s": {
+          "description": "Gentle turbulence drift, px/s at 1080 lines.",
+          "type": "number",
+          "minimum": 0,
+          "default": 6.0
+        },
+        "softness": {
+          "description": "0 is a hard disc edge, 1 is soft from the centre.",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "default": 0.6
+        },
+        "edge_fade": {
+          "description": "Fade-in distance outside the TV edge, as a fraction of the TV width.",
+          "type": "number",
+          "minimum": 0,
+          "default": 0.08
+        },
+        "border_fade": {
+          "description": "Fade-out distance inside the render target's border, as a fraction of its height.",
+          "type": "number",
+          "minimum": 0,
+          "default": 0.1
+        },
+        "colors": {
+          "description": "Palette; each particle takes one colour at birth.",
+          "type": "array",
+          "items": { "$ref": "#/$defs/rgb" },
+          "minItems": 1,
+          "default": [[1.0, 0.96, 0.88], [0.88, 0.94, 1.0]]
+        },
+        "response_s": {
+          "description": "Easing time constant of the camera motion, s.",
+          "type": "number",
+          "minimum": 0,
+          "default": 0.12
+        },
+        "min_confidence": {
+          "description": "Below this motion confidence the motion eases to zero.",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "default": 0.3
+        }
+      }
     },
     "display_match": {
       "description": "Match an output by EDID name, connector or Windows device name. Give at least one.",

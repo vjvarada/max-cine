@@ -9,6 +9,7 @@ dependencies = [
     "fastapi>=0.115",
     "opentelemetry-api<1.46",  # 1.46.0 (2026-12-04) breaks fastapi 0.16x telemetry: get_logger() signature
     "jsonschema>=4.21",
+    "moderngl>=5.12",
     "numpy>=2.5.5",
     "pyaudiowpatch>=0.2.12 ; sys_platform == 'win32'",
     "opencv-python-headless>=5.1.0.95",

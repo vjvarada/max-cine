@@ -6,6 +6,8 @@
 Without --image it draws a colourful synthetic picture. The TV picture is pasted into the TV
 rectangle so the wall can be judged next to it (the real renderer masks the TV instead).
 --bench times both layers per frame with a fresh capture frame each time, and prints the result.
+It feeds a `capture_frame` input as live_glow does (no readback); --readback times the fallback that
+reads `tv_small` back from the GPU instead.
 Write previews outside the repository: never commit captured screen images.
 """
 
@@ -16,6 +18,7 @@ import statistics
 import sys
 import time
 from pathlib import Path
+from types import SimpleNamespace
 
 import moderngl
 import numpy as np
@@ -130,8 +133,19 @@ def compose(wall: np.ndarray, picture: np.ndarray, rect, show_tv: bool) -> Image
     return out
 
 
-def bench(ctx: moderngl.Context, picture: np.ndarray, size: tuple[int, int], rect, frames: int) -> dict:
-    """Per-frame cost of both layers with a fresh capture frame each frame."""
+def bench(
+    ctx: moderngl.Context,
+    picture: np.ndarray,
+    size: tuple[int, int],
+    rect,
+    frames: int,
+    readback: bool = False,
+) -> dict:
+    """Per-frame cost of both layers with a fresh capture frame each frame.
+
+    By default the frame also goes in as `capture_frame` (the live path); with `readback` it does not,
+    so the layers read `tv_small` back from the GPU.
+    """
     glow, edge = wall_light_layers()
     glow.setup(ctx, size)
     edge.setup(ctx, size)
@@ -151,6 +165,10 @@ def bench(ctx: moderngl.Context, picture: np.ndarray, size: tuple[int, int], rec
     for i in range(frames + 30):
         small_tex.write(np.ascontiguousarray(smalls[i % 8][::-1]), alignment=1)  # what upload_rgb does
         medium_tex.write(np.ascontiguousarray(mediums[i % 8][::-1]), alignment=1)
+        if not readback:
+            inputs["capture_frame"] = SimpleNamespace(
+                small=smalls[i % 8], medium=mediums[i % 8], frame_index=i, timestamp_ns=i
+            )
         ctx.finish()
         t0 = time.perf_counter()
         with query:
@@ -196,6 +214,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--letterbox", action="store_true", help="put the picture in 2.39:1 letterbox bars")
     ap.add_argument("--no-tv", action="store_true", help="leave the TV area as the layers drew it")
     ap.add_argument("--bench", type=int, metavar="FRAMES", help="time both layers over FRAMES frames")
+    ap.add_argument("--readback", action="store_true", help="bench the tv_small readback fallback")
     args = ap.parse_args(argv)
     if args.out is None and args.bench is None:
         ap.error("give --out, --bench or both")
@@ -229,12 +248,13 @@ def main(argv: list[str] | None = None) -> int:
         compose(wall, picture, rect, show_tv=not args.no_tv).save(args.out)
         print(f"wrote {args.out}")
     if args.bench:
-        result = bench(ctx, picture, size, rect, args.bench)
-        print(f"bench {size[0]}x{size[1]}, both layers, {args.bench} frames (median / p99, ms):")
+        result = bench(ctx, picture, size, rect, args.bench, readback=args.readback)
+        path = "tv_small readback" if args.readback else "capture_frame, no readback"
+        print(f"bench {size[0]}x{size[1]}, both layers, {path}, {args.bench} frames (median / p99, ms):")
         labels = {
-            "wall_clock_ms": "wall-clock, CPU + readback + GPU, finished",
+            "wall_clock_ms": "wall-clock, CPU + GPU, waited to finish",
             "gpu_timer_ms": "GPU timer around both renders",
-            "cpu_stage_ms": "CPU stage: readback, letterbox, zones, ring",
+            "cpu_stage_ms": "CPU stage: analysis, letterbox, zones, ring",
             "gpu_busy_ms": "GPU busy: timer minus CPU stage",
         }
         for key, label in labels.items():

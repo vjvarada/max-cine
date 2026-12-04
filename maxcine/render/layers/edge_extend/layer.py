@@ -153,13 +153,16 @@ class EdgeExtendLayer:
         self._quad = QuadUniforms(self._final, size, self._res.drawn_size)
 
     def render(self, ctx: moderngl.Context, inputs: dict[str, Any], t: float, dt: float) -> moderngl.Texture:
-        small, medium, quad = inputs.get("tv_small"), inputs.get("tv_medium"), inputs.get("tv_quad_wall")
-        if small is None or medium is None or quad is None or not self._quad.update(quad):
+        medium, quad = inputs.get("tv_medium"), inputs.get("tv_quad_wall")
+        if medium is None or quad is None or not self._quad.update(quad):
             return self._res.clear()
         t0 = time.perf_counter()
-        s = self.settings.clamped()
-        area = self.analyser.analyse(self, small).area
+        frame = self.analyser.analyse(self, inputs)
         self.cpu_ms = (time.perf_counter() - t0) * 1000.0
+        if frame is None:  # no capture_frame and no tv_small yet
+            return self._res.clear()
+        s = self.settings.clamped()
+        area = frame.area
         ctx.enable_only(moderngl.NOTHING)
 
         prev, nxt = self._hist[self._cur], self._hist[1 - self._cur]

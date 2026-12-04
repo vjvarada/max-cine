@@ -1,7 +1,8 @@
 """The glow layer: soft light from the colours just inside the TV edge, falling off outward.
 
-Per frame: read the small TV frame (shared analyser), find the letterbox, average the active
-picture into edge zones in linear light, smooth them over time, build the blurred ring of edge
+Per frame: take the small TV frame from the shared analyser (the capture frame's array, or a
+readback of `tv_small`), find the letterbox, average the active picture into edge zones in linear
+light, smooth them over time, build the blurred ring of edge
 colours (see `zones`), and draw one full-screen pass that `zones.glow_image` mirrors exactly.
 """
 
@@ -64,7 +65,9 @@ class GlowLayer:
         self.analyser = analyser or TvAnalyser()
         self._ema = Ema((GRID[1], GRID[0], 3))
         self._ctx: moderngl.Context | None = None
-        self.cpu_ms = 0.0  # last frame's CPU stage: readback (if not shared), zones, ring upload
+        self._zones_of: object = None
+        self._zones: np.ndarray | None = None
+        self.cpu_ms = 0.0  # last frame's CPU stage: analysis (unless shared), zones, ring upload
 
     def setup(self, ctx: moderngl.Context, size: tuple[int, int]) -> None:
         self._ctx = ctx
@@ -76,13 +79,17 @@ class GlowLayer:
         self._quad = QuadUniforms(self._pass, size, self._res.drawn_size)
 
     def render(self, ctx: moderngl.Context, inputs: dict[str, Any], t: float, dt: float) -> moderngl.Texture:
-        small, quad = inputs.get("tv_small"), inputs.get("tv_quad_wall")
-        if small is None or quad is None or not self._quad.update(quad):
+        quad = inputs.get("tv_quad_wall")
+        if quad is None or not self._quad.update(quad):
             return self._res.clear()
         t0 = time.perf_counter()
+        frame = self.analyser.analyse(self, inputs)
+        if frame is None:  # no capture_frame and no tv_small yet
+            return self._res.clear()
         s = self.settings.clamped()
-        frame = self.analyser.analyse(self, small)
-        zones = self._ema.update(edge_zones(frame.rgb, frame.area), dt, s.smoothing_ms)
+        if frame is not self._zones_of:  # a still screen re-uses the zones of its one analysis
+            self._zones, self._zones_of = edge_zones(frame.rgb, frame.area), frame
+        zones = self._ema.update(self._zones, dt, s.smoothing_ms)
         aspect = tv_aspect(quad)
         self._ring.write(zones_to_levels(zones, aspect).tobytes())
         self._pass.set("u_aspect", aspect)

@@ -266,7 +266,60 @@ def test_shared_analyser_reads_once_per_frame_and_never_goes_stale(ctx):
     feed.show(flat((200, 10, 10)))
     glow.render(ctx, feed.inputs, feed.t, 0.0)
     assert glow.analyser.reads == 6
-    assert glow.analyser.analyse(object(), feed.small).rgb[0, 0, 0] == 200
+    assert glow.analyser.analyse(object(), {"tv_small": feed.small}).rgb[0, 0, 0] == 200
+    feed.close()
+
+
+class FakeCaptureFrame:
+    """The fields of `maxcine.capture.CaptureFrame` that the layers read."""
+
+    def __init__(self, fill, index):
+        self.small = picture(fill, (256, 144))
+        self.medium = picture(fill, (640, 360))
+        self.frame_index = index
+        self.timestamp_ns = 1_000_000 * index
+
+
+def test_capture_frame_input_skips_the_readback_and_matches_it(ctx):
+    fill = lambda v, u: np.stack([255 * u, 200 * (v < 0.5), 255 * (1 - u) * (v >= 0.3)], axis=-1)  # noqa: E731
+    via_texture = Feed(ctx, [instant_glow(), instant_edge()])
+    via_texture.show(fill)
+    expected = via_texture.frame()
+    via_texture.close()
+
+    glow, edge = instant_glow(), instant_edge()
+    edge.analyser = glow.analyser
+    feed = Feed(ctx, [glow, edge])
+    feed.show(fill)  # textures are still uploaded (tv_medium is sampled on the GPU)
+    feed.inputs["capture_frame"] = FakeCaptureFrame(fill, 1)
+    got = feed.frame()
+    assert glow.analyser.reads == 0 and glow.analyser.analyses == 1
+    for e, g in zip(expected, got, strict=True):
+        assert np.abs(e - g).max() <= 1 / 255
+    feed.close()
+
+
+def test_capture_frame_alone_is_enough_for_the_glow(ctx):
+    glow = instant_glow()
+    feed = Feed(ctx, [glow])
+    feed.inputs["capture_frame"] = FakeCaptureFrame(flat((200, 40, 40)), 1)  # no textures at all
+    (img,) = feed.frame()
+    assert img[LEFT[1], LEFT[0], 0] > 0.5 and glow.analyser.reads == 0
+    feed.close()
+
+
+def test_a_still_capture_frame_is_analysed_once(ctx):
+    glow, edge = wall_light_layers()
+    feed = Feed(ctx, [glow, edge])
+    feed.show(flat((90, 90, 90)))
+    still = FakeCaptureFrame(flat((90, 90, 90)), 7)
+    feed.inputs["capture_frame"] = still
+    for _ in range(6):
+        feed.frame()
+    assert glow.analyser.analyses == 1
+    feed.inputs["capture_frame"] = FakeCaptureFrame(flat((90, 90, 90)), 8)
+    feed.frame()
+    assert glow.analyser.analyses == 2 and glow.analyser.reads == 0
     feed.close()
 
 

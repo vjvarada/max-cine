@@ -40,6 +40,7 @@ class Grab:
     acquired_ns: int  # perf_counter_ns when the backend got the image, before the GPU work
     missed: int = 0  # images the compositor produced that this grab skipped over
     protected: bool = False  # DRM content was masked out (reported only; no workaround)
+    initial: bool = False  # first image after (re)starting: presented before we were listening
 
 
 class ThreadedSource:
@@ -56,7 +57,9 @@ class ThreadedSource:
         self._interval = LatencyHistogram()
         self._process = LatencyHistogram()
         self._recent_ts: deque[int] = deque(maxlen=121)
-        self._counters = {"timeouts": 0, "missed": 0, "errors": 0, "reopens": 0, "protected": 0}
+        self._counters = {
+            "timeouts": 0, "missed": 0, "errors": 0, "reopens": 0, "access_lost": 0, "protected": 0,
+        }
         self._last_error: str | None = None
         self._started_ns: int | None = None
         self._info: dict[str, Any] = {}
@@ -140,6 +143,10 @@ class ThreadedSource:
     def _memory(self) -> dict[str, Any]:
         return {}
 
+    def _count(self, name: str, n: int = 1) -> None:
+        with self._lock:
+            self._counters[name] = self._counters.get(name, 0) + n
+
     # ---- the thread -------------------------------------------------------------------------------------
     def _run(self, ready: threading.Event, failure: list[BaseException]) -> None:
         try:
@@ -194,9 +201,9 @@ class ThreadedSource:
             self._recent_ts.append(now)
             self._counters["missed"] += g.missed
             self._counters["protected"] += int(g.protected)
-            if g.present_ns is not None:
+            if g.present_ns is not None and not g.initial:
                 self._latency.add(now - g.present_ns)
-            if prev is not None:
+            if prev is not None and not g.initial:
                 self._interval.add(now - prev.timestamp_ns)
             self._process.add(now - g.acquired_ns)
 
@@ -209,7 +216,9 @@ class ThreadedSource:
             self._close()
         except Exception:  # noqa: BLE001
             log.exception("capture cleanup during recovery")
-        while not self._stop.wait(_REOPEN_DELAY_S):
+        delay = 0.0  # first retry at once, then back off
+        while not self._stop.wait(delay):
+            delay = _REOPEN_DELAY_S
             try:
                 self._open()
             except Exception as e:  # noqa: BLE001

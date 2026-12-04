@@ -49,7 +49,7 @@ def _matches(info: w.OutputInfo, config: CaptureConfig) -> bool:
 
 
 def same_device(a: str, b: str) -> bool:
-    r"""Compare GDI device names, tolerating lost shell escaping: `\.\DISPLAY1` == `DISPLAY1`."""
+    r"""Compare GDI device names, tolerating lost shell escaping: `\\.\DISPLAY1` == `DISPLAY1`."""
     return a.rstrip("\\").rsplit("\\", 1)[-1].lower() == b.rstrip("\\").rsplit("\\", 1)[-1].lower()
 
 
@@ -70,6 +70,7 @@ class DuplicationSource(ThreadedSource):
         self._clock: QpcClock | None = None
         self._hdr_scale = 1.0
         self._holding_frame = False
+        self._fresh = True  # the next image is the first since DuplicateOutput
 
     def _open(self) -> None:
         w.set_thread_dpi_per_monitor_v2()
@@ -81,6 +82,7 @@ class DuplicationSource(ThreadedSource):
         self._gpu = GpuDownscaler(self._device, self._context)
         nits, self._hdr_scale = hdr_scale_for(info, self.config)
         self._dup, api = self._duplicate()
+        self._fresh = True
         d = w.DXGI_OUTDUPL_DESC()
         self._dup.void(w.DUP_GetDesc, (c_void_p,), ctypes.byref(d))
         rr = d.ModeDesc.RefreshRate
@@ -132,6 +134,21 @@ class DuplicationSource(ThreadedSource):
             out1.release()
 
     def _grab(self, timeout_ms: int) -> Grab | None:
+        try:
+            return self._grab_once(timeout_ms)
+        except w.ComError as e:
+            if e.hresult != w.DXGI_ERROR_ACCESS_LOST:
+                raise
+        # Mode change, secure desktop, a full-screen app or another GPU client: the duplication is
+        # invalid. Re-create just the duplication, at once; a failure here goes to the full reopen.
+        self._count("access_lost")
+        self._holding_frame = False
+        self._dup.release()
+        self._dup, _ = self._duplicate()
+        self._fresh = True
+        return None
+
+    def _grab_once(self, timeout_ms: int) -> Grab | None:
         info = w.DXGI_OUTDUPL_FRAME_INFO()
         res = c_void_p()
         if self._holding_frame:
@@ -148,6 +165,7 @@ class DuplicationSource(ThreadedSource):
         try:
             if info.LastPresentTime == 0 or resource is None:
                 return None  # only the pointer moved: no new desktop image
+            initial, self._fresh = self._fresh, False
             tex = resource.query(w.IID_ID3D11Texture2D, "QueryInterface(ID3D11Texture2D)")
             try:
                 d = texture_desc(tex)
@@ -167,6 +185,7 @@ class DuplicationSource(ThreadedSource):
             acquired_ns=acquired,
             missed=max(0, info.AccumulatedFrames - 1),
             protected=bool(info.ProtectedContentMaskedOut),
+            initial=initial,
         )
 
     def _release_frame(self) -> None:

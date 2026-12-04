@@ -287,16 +287,21 @@ def test_every_page_works_wide(browser, mock, shots):
     assert wait_for(lambda: srv.api.profile["mask"] == {"dilation_px": 12.0, "feather_px": 8.0})
     page.screenshot(path=str(shots / "wide-mask.png"), full_page=True)
 
-    # Effects: overall strength saves; layers are not in today's schema, so a gentle note shows.
+    # Effects: overall strength and the motion grid save; edge extension is not in main's schema
+    # yet, so only its panel shows the calm note.
     goto(page, "effects")
     page.get_by_role("spinbutton", name="Overall strength", exact=True).fill("35")
     page.get_by_role("spinbutton", name="Overall strength", exact=True).press("Tab")
     assert wait_for(lambda: srv.api.config["intensity"] == 0.35)
     page.get_by_role("switch", name="Edge extension").click()
-    page.wait_for_selector("#page-effects .note")
-    assert "aren't available" in page.inner_text("#page-effects .note")
+    page.wait_for_selector("[data-layer=edge_extend] .note")
+    assert "isn't available on this Max Cine service yet" in page.inner_text("[data-layer=edge_extend] .note")
     assert page.get_by_role("switch", name="Edge extension").get_attribute("aria-checked") == "true"
-    page.screenshot(path=str(shots / "wide-effects-not-yet.png"), full_page=True)
+    page.get_by_role("spinbutton", name="Motion grid intensity", exact=True).fill("30")
+    page.get_by_role("spinbutton", name="Motion grid intensity", exact=True).press("Tab")
+    assert wait_for(lambda: srv.api.config.get("layers", {}).get("motion_grid", {}).get("intensity") == 0.3)
+    assert page.locator("[data-layer=motion_grid] .note").count() == 0
+    page.screenshot(path=str(shots / "wide-effects.png"), full_page=True)
 
     # Sync: delay frames is an integer; the audio delay keeps the rest of the audio object.
     goto(page, "sync")
@@ -347,8 +352,58 @@ def test_display_roles_keep_the_match_of_an_unchanged_role(browser, mock, shots)
     assert not problems, problems
 
 
+def test_each_layer_saves_alone_and_an_unknown_one_fails_alone(browser, mock, shots):
+    srv, url = mock()  # main's schema: motion_grid and particles, no glow or edge_extend
+    page, problems = open_page(browser, url + "#/effects", WIDE)
+    srv.api.log.clear()
+
+    # Glow and the motion grid change at the same moment: glow is refused, the grid saves.
+    page.get_by_role("switch", name="Glow").click()
+    page.get_by_role("switch", name="Motion grid").click()
+    assert wait_for(lambda: srv.api.config.get("layers", {}).get("motion_grid") == {"enabled": False})
+    page.wait_for_selector("[data-layer=glow] .note")
+    assert page.get_by_role("switch", name="Glow").get_attribute("aria-checked") == "false", "kept on screen"
+    assert page.locator("[data-layer=motion_grid] .note").count() == 0
+    assert page.locator("[data-layer=particles] .note").count() == 0
+
+    # The grid's other controls, and particles: count, a size pair and a colour.
+    page.get_by_role("switch", name="Motion grid").click()
+    page.get_by_role("button", name="Dots").click()
+    assert page.get_by_role("spinbutton", name="Motion grid dot size", exact=True).is_visible()
+    assert not page.get_by_role("spinbutton", name="Motion grid line width", exact=True).is_visible()
+    page.get_by_role("spinbutton", name="Particles how many", exact=True).fill("200")
+    page.get_by_role("spinbutton", name="Particles how many", exact=True).press("Tab")
+    page.get_by_role("spinbutton", name="Particles size, near", exact=True).fill("8")
+    page.get_by_role("spinbutton", name="Particles size, near", exact=True).press("Tab")
+    page.get_by_label("Motion grid colour", exact=True).evaluate(
+        "(el) => { el.value = '#ff8000'; el.dispatchEvent(new Event('input', {bubbles: true}));"
+        " el.dispatchEvent(new Event('change', {bubbles: true})); }"
+    )
+    want = {
+        "motion_grid": {"enabled": True, "style": "dots", "color": [1.0, 0.502, 0.0]},
+        "particles": {"count": 200, "size_px": [1.5, 8]},
+    }
+    assert wait_for(lambda: srv.api.config.get("layers") == want), srv.api.config.get("layers")
+
+    # Every layer PATCH carries exactly one layer, and only the keys that changed.
+    bodies = [b for _, _, b in writes(srv, "PATCH", "/api/config")]
+    assert bodies and all(set(b) == {"layers"} and len(b["layers"]) == 1 for b in bodies), bodies
+    assert {"layers": {"glow": {"enabled": False}}} in bodies
+
+    # A size pair out of order is not sent.
+    srv.api.log.clear()
+    page.get_by_role("spinbutton", name="Particles size, far", exact=True).fill("9")
+    page.get_by_role("spinbutton", name="Particles size, far", exact=True).press("Tab")
+    page.wait_for_timeout(300)
+    assert not writes(srv, "PATCH", "/api/config")
+    assert "can't be more than" in page.locator("[data-layer=particles] .field-error").first.inner_text()
+    page.screenshot(path=str(shots / "wide-effects-layers.png"), full_page=True)
+    page.close()
+    assert not problems, problems
+
+
 def test_layers_save_when_the_service_has_them(browser, mock):
-    srv, url = mock(with_layers=True)
+    srv, url = mock(with_glow=True)
     page, problems = open_page(browser, url + "#/effects", WIDE)
     page.get_by_role("switch", name="Edge extension").click()
     assert wait_for(lambda: srv.api.config["layers"]["edge_extend"]["enabled"] is True)
@@ -359,6 +414,8 @@ def test_layers_save_when_the_service_has_them(browser, mock):
     page.get_by_role("spinbutton", name="Glow intensity", exact=True).press("Tab")
     assert wait_for(lambda: srv.api.config["layers"]["glow"]["intensity"] == 0.4)
     assert page.locator("#page-effects .note").count() == 0
+    bodies = [b for _, _, b in writes(srv, "PATCH", "/api/config")]
+    assert all(len(b["layers"]) == 1 for b in bodies), bodies
     page.close()
     assert not problems, problems
 

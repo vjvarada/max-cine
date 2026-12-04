@@ -14,6 +14,7 @@ EXPECTED = [
     "js/main.js",
     "js/api.js",
     "js/wire.js",
+    "js/layers.js",
     "js/geometry.js",
     "js/sender.js",
     "js/store.js",

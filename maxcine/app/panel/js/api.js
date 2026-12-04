@@ -8,11 +8,23 @@ export class ApiError extends Error {
     this.detail = detail || "";
   }
 
-  /** True when the server's config schema does not know `key` yet (a later slice adds it). */
+  /**
+   * The property names a 422 says the schema does not allow, e.g. for
+   * "layers: Additional properties are not allowed ('edge_extend', 'glow' were unexpected)"
+   * this is ["edge_extend", "glow"]. Empty for any other error.
+   */
+  unexpectedKeys() {
+    if (this.status !== 422) return [];
+    const names = [];
+    for (const m of this.detail.matchAll(/Additional properties are not allowed \(([^)]*) (?:was|were) unexpected\)/g)) {
+      for (const n of m[1].matchAll(/'([^']+)'/g)) names.push(n[1]);
+    }
+    return names;
+  }
+
+  /** True when the server's schema does not know `key` (a layer or setting a later slice adds). */
   isUnknownKey(key) {
-    if (this.status !== 422) return false;
-    const d = this.detail;
-    return d.includes(`'${key}'`) && /unexpected|Additional properties|not allowed|unknown/i.test(d);
+    return this.unexpectedKeys().includes(key);
   }
 }
 

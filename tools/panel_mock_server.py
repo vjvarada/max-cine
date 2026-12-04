@@ -1,10 +1,11 @@
 """In-memory mock of the MC-6.1 control API, for developing and testing the panel.
 
-Stdlib only. It serves maxcine/app/panel/ at `/`, the MC-6.1 REST API under `/api/`, and a minimal
-WebSocket at `/api/events`. Nothing touches a display, a file on disk or the network.
+Stdlib plus jsonschema (a project dependency). It serves maxcine/app/panel/ at `/`, the MC-6.1 REST
+API under `/api/`, and a minimal WebSocket at `/api/events`. Nothing touches a display or the
+network, and it writes no file.
 
     python tools/panel_mock_server.py                    # http://127.0.0.1:8770/
-    python tools/panel_mock_server.py --port 8771 --with-layers --mode-unavailable
+    python tools/panel_mock_server.py --port 8771 --with-glow --mode-unavailable
 
 It mirrors the wire shapes and errors of maxcine/app/server.py (MC-6.1):
 
@@ -12,9 +13,10 @@ It mirrors the wire shapes and errors of maxcine/app/server.py (MC-6.1):
   rotation_deg}`, `tv_quad`, `wall_warp_quad`, `mask {dilation_px, feather_px}`. PATCH replaces
   whole top-level keys; `tv_rect` recomputes `tv_quad`; `tv_quad` alone drops `tv_rect`.
 - displays: `bounds {x, y, w, h}` and `native {w, h, hz}`.
-- config: the schema on main (`display_roles`, `delay_frames`, `intensity`, `safety`, `audio`).
-  Any other key is a 422, as on the real server, until `--with-layers` admits `layers`
-  (a later slice adds it to the schema).
+- config: validated against the repo's schemas/config.schema.json, as the real store does, with
+  the same 422 detail ("layers: Additional properties are not allowed ('glow' was unexpected)").
+  So it follows the schema on main. `--with-glow` also admits `layers.glow` and
+  `layers.edge_extend`, as the service will once MC-1.9 adds them to the schema.
 - presets: a snapshot of the config, never the room profile. Names match NAME_RE.
 - errors: `{"error": code, "detail": text}` with 422 `validation`, 404 `not_found`,
   503 `unavailable` (`--mode-unavailable`, for live and calibrate) and 403 `forbidden_origin`.
@@ -41,14 +43,24 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import unquote, urlsplit
 
+from jsonschema import Draft202012Validator
+
 PANEL_DIR = Path(__file__).resolve().parents[1] / "maxcine" / "app" / "panel"
 WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 MODES = ("idle", "live", "calibrate")
 NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 _-]{0,63}$")
 PROFILE_PATCH_KEYS = {"tv_rect", "tv_quad", "wall_warp_quad", "mask"}
-CONFIG_KEYS = {"$schema", "display_roles", "delay_frames", "intensity", "safety", "audio"}
-FUTURE_CONFIG_KEYS = {"layers"}
-MATCH_KEYS = {"edid_name", "connector", "device_name"}
+CONFIG_SCHEMA = Path(__file__).resolve().parents[1] / "schemas" / "config.schema.json"
+# What MC-1.9 is expected to add for glow and edge_extend; the panel's guess until it lands.
+GLOW_LAYER_SCHEMA = {
+    "type": "object",
+    "additionalProperties": False,
+    "properties": {
+        "enabled": {"type": "boolean"},
+        "intensity": {"type": "number", "minimum": 0, "maximum": 1},
+        "smoothing_ms": {"type": "number", "minimum": 0},
+    },
+}
 CONTENT_TYPES = {
     ".html": "text/html; charset=utf-8",
     ".js": "text/javascript; charset=utf-8",
@@ -112,16 +124,16 @@ def _check_mask(mask: Any) -> None:
             raise _invalid(f"mask/{k}: must be a number of 0 or more")
 
 
-def _check_match(role: str, match: Any) -> None:
-    if not isinstance(match, dict) or not match:
-        raise _invalid(f"display_roles/{role}: must be a non-empty match")
-    for k, v in match.items():
-        if k not in MATCH_KEYS:
-            raise _invalid(
-                f"display_roles/{role}: Additional properties are not allowed ({k!r} was unexpected)"
-            )
-        if not isinstance(v, str) or not v:
-            raise _invalid(f"display_roles/{role}/{k}: must be a non-empty string")
+def config_validator(with_glow: bool = False) -> Draft202012Validator:
+    """A validator for the repo's config schema; with_glow adds layers.glow and layers.edge_extend."""
+    schema = json.loads(CONFIG_SCHEMA.read_text(encoding="utf-8"))
+    if with_glow:
+        layers = schema["properties"].setdefault(
+            "layers", {"type": "object", "additionalProperties": False, "properties": {}}
+        )
+        layers["properties"]["glow"] = GLOW_LAYER_SCHEMA
+        layers["properties"]["edge_extend"] = GLOW_LAYER_SCHEMA
+    return Draft202012Validator(schema)
 
 
 def _deep_merge(base: dict[str, Any], patch: dict[str, Any]) -> dict[str, Any]:
@@ -165,8 +177,9 @@ def _sample_displays() -> list[dict[str, Any]]:
 class MockApi:
     """The whole service state, in memory. Thread-safe behind one lock."""
 
-    def __init__(self, with_layers: bool = False, mode_unavailable: bool = False):
-        self.with_layers = with_layers
+    def __init__(self, with_glow: bool = False, mode_unavailable: bool = False):
+        self.with_glow = with_glow
+        self.validator = config_validator(with_glow)
         self.mode_unavailable = mode_unavailable
         self.lock = threading.RLock()
         self.log: list[tuple[str, str, Any]] = []  # (method, path, body) of every API write and read
@@ -180,7 +193,7 @@ class MockApi:
             "intensity": 0.6,
             "safety": {"max_flashes_per_second": 3, "min_flash_interval_ms": 334, "damp_on_tv_flash": True},
         }
-        if with_layers:
+        if with_glow:
             self.config["layers"] = {
                 "glow": {"enabled": True, "intensity": 0.7, "smoothing_ms": 250},
                 "edge_extend": {"enabled": False, "intensity": 0.5, "smoothing_ms": 120},
@@ -245,43 +258,12 @@ class MockApi:
         self.broadcast({"type": "state", **self.state()})
 
     def _validate_config(self, cfg: Any) -> None:
-        if not isinstance(cfg, dict):
-            raise _invalid("<root>: must be an object")
-        allowed = CONFIG_KEYS | (FUTURE_CONFIG_KEYS if self.with_layers else set())
-        extra = sorted(set(cfg) - allowed)
-        if extra:
-            listed = ", ".join(repr(k) for k in extra)
-            raise _invalid(f"<root>: Additional properties are not allowed ({listed} was unexpected)")
-        for k in ("display_roles", "delay_frames", "intensity", "safety"):
-            if k not in cfg:
-                raise _invalid(f"<root>: {k!r} is a required property")
-        roles = cfg["display_roles"]
-        if not isinstance(roles, dict) or set(roles) != {"tv", "projector"}:
-            raise _invalid("display_roles: must have exactly tv and projector")
-        for role, match in roles.items():
-            _check_match(role, match)
-        d = cfg["delay_frames"]
-        if not (isinstance(d, int) and not isinstance(d, bool) and d >= 0):
-            raise _invalid("delay_frames: must be a whole number of 0 or more")
-        if not (_is_num(cfg["intensity"]) and 0 <= cfg["intensity"] <= 1):
-            raise _invalid("intensity: must be a number from 0 to 1")
-        if "audio" in cfg:
-            a = cfg["audio"]
-            if not isinstance(a, dict) or set(a) - {"delay_ms", "output"}:
-                raise _invalid("audio: Additional properties are not allowed")
-            if "delay_ms" in a and not (_is_num(a["delay_ms"]) and 0 <= a["delay_ms"] <= 5000):
-                raise _invalid("audio/delay_ms: must be a number from 0 to 5000")
-        for name, layer in (cfg.get("layers") or {}).items():
-            if not isinstance(layer, dict) or set(layer) - {"enabled", "intensity", "smoothing_ms"}:
-                raise _invalid(f"layers/{name}: takes enabled, intensity and smoothing_ms")
-            if "enabled" in layer and not isinstance(layer["enabled"], bool):
-                raise _invalid(f"layers/{name}/enabled: must be true or false")
-            if "intensity" in layer and not (_is_num(layer["intensity"]) and 0 <= layer["intensity"] <= 1):
-                raise _invalid(f"layers/{name}/intensity: must be a number from 0 to 1")
-            if "smoothing_ms" in layer and not (
-                _is_num(layer["smoothing_ms"]) and layer["smoothing_ms"] >= 0
-            ):
-                raise _invalid(f"layers/{name}/smoothing_ms: must be 0 or more")
+        """As maxcine.app.store: schema errors sorted by path, joined into one 422 detail."""
+        errors = sorted(self.validator.iter_errors(cfg), key=lambda e: list(e.path))
+        if errors:
+            raise _invalid(
+                "; ".join(f"{'/'.join(map(str, e.path)) or '<root>'}: {e.message}" for e in errors)
+            )
 
     def put_roles(self, body: Any) -> dict[str, Any]:
         if not isinstance(body, dict):
@@ -657,13 +639,13 @@ def make_server(
     host: str = "127.0.0.1",
     port: int = 8770,
     *,
-    with_layers: bool = False,
+    with_glow: bool = False,
     mode_unavailable: bool = False,
     panel_dir: Path = PANEL_DIR,
     quiet: bool = False,
 ) -> MockServer:
     """Build a mock server; call serve_forever() on it. Port 0 picks a free port (server.server_port)."""
-    api = MockApi(with_layers=with_layers, mode_unavailable=mode_unavailable)
+    api = MockApi(with_glow=with_glow, mode_unavailable=mode_unavailable)
     handler = type("BoundHandler", (Handler,), {"api": api, "panel_dir": Path(panel_dir), "quiet": quiet})
     server = MockServer((host, port), handler)
     server.api = api
@@ -675,14 +657,18 @@ def main(argv: list[str] | None = None) -> None:
     p = argparse.ArgumentParser(description="Mock of the Max Cine control API (MC-6.1), serving the panel.")
     p.add_argument("--host", default="127.0.0.1")
     p.add_argument("--port", type=int, default=8770)
-    p.add_argument("--with-layers", action="store_true", help="admit config.layers (a later slice)")
+    p.add_argument(
+        "--with-glow",
+        action="store_true",
+        help="also accept layers.glow and layers.edge_extend (MC-1.9)",
+    )
     p.add_argument("--mode-unavailable", action="store_true", help="answer 503 to live and calibrate")
     p.add_argument("--quiet", action="store_true", help="do not log each request")
     args = p.parse_args(argv)
     server = make_server(
         args.host,
         args.port,
-        with_layers=args.with_layers,
+        with_glow=args.with_glow,
         mode_unavailable=args.mode_unavailable,
         quiet=args.quiet,
     )

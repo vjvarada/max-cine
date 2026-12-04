@@ -285,6 +285,31 @@ input[type="range"]:focus-visible::-moz-range-thumb { box-shadow: var(--focus); 
 .cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 20px; }
 .panel.is-off .field { opacity: .55; }
 
+/* Effect layers: generic controls built from js/layers.js. */
+.layers { align-items: start; grid-template-columns: repeat(auto-fit, minmax(min(380px, 100%), 1fr)); }
+.field-label { font-weight: 600; }
+.field-error { color: var(--danger); font-size: var(--step--1); }
+.field-error:empty { display: none; }
+.pair-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.pair-grid .field-value { color: var(--dim); }
+.palette { display: flex; flex-wrap: wrap; gap: 8px; }
+.swatch {
+  width: 44px; height: 34px; padding: 3px; border-radius: var(--r-sm); cursor: pointer;
+  background: var(--curtain); border: 1px solid var(--line);
+}
+.swatch::-webkit-color-swatch-wrapper { padding: 0; }
+.swatch::-webkit-color-swatch { border: 0; border-radius: 4px; }
+.swatch::-moz-color-swatch { border: 0; border-radius: 4px; }
+.swatch:focus-visible { border-color: var(--lamp); }
+.layer .note { margin-bottom: 18px; }
+.more { margin-top: 22px; border-top: 1px solid var(--line); padding-top: 14px; }
+.more summary {
+  cursor: pointer; color: var(--dim); font-weight: 600; font-size: var(--step--1);
+  list-style-position: inside; width: max-content; border-radius: var(--r-sm);
+}
+.more summary:hover { color: var(--screen); }
+.more-body { padding-top: 16px; }
+
 /* ── Status page ────────────────────────────────────────────────────────────────────────── */
 
 .now {

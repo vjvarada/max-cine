@@ -191,3 +191,102 @@ export function segmented({ label, options, value, onChange }) {
 export function note(text) {
   return el("p", { class: "note", role: "status" }, text);
 }
+
+// ── Colours: the service stores [r, g, b] in 0..1 ───────────────────────────────────────
+
+export function rgbToHex(rgb) {
+  const c = Array.isArray(rgb) && rgb.length === 3 ? rgb : [1, 1, 1];
+  const byte = (v) => Math.round(Math.min(1, Math.max(0, Number(v) || 0)) * 255);
+  return `#${c.map((v) => byte(v).toString(16).padStart(2, "0")).join("")}`;
+}
+
+export function hexToRgb(hex) {
+  const m = /^#?([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(hex || "");
+  if (!m) return [1, 1, 1];
+  return m.slice(1).map((h) => Math.round((parseInt(h, 16) / 255) * 1000) / 1000);
+}
+
+/** A colour well. onInput(rgb) while it changes; onCommit(rgb) when the picker closes. */
+export function colorInput({ label, onInput, onCommit }) {
+  const input = el("input", { type: "color", class: "swatch", "aria-label": label });
+  input.addEventListener("input", () => onInput && onInput(hexToRgb(input.value)));
+  input.addEventListener("change", () => onCommit && onCommit(hexToRgb(input.value)));
+  return {
+    root: input,
+    set(rgb) {
+      input.value = rgbToHex(rgb);
+    },
+  };
+}
+
+// ── A [low, high] pair of numbers ───────────────────────────────────────────────────────
+
+/** Two number boxes that must stay in order. onInput / onCommit get [low, high] when valid. */
+export function pairField({ label, labels = ["Low", "High"], min, max, step, unit = "", hint, onInput, onCommit }) {
+  const id = nextId("pair");
+  const hintNode = hint ? el("p", { class: "hint", id: `${id}-h` }, hint) : null;
+  const error = el("p", { class: "field-error", id: `${id}-e`, "aria-live": "polite" });
+  const box = (i) =>
+    el("input", {
+      type: "number",
+      id: `${id}-${i}`,
+      min,
+      max,
+      step,
+      inputmode: "decimal",
+      "aria-describedby": hintNode ? hintNode.id : null,
+      "aria-errormessage": error.id,
+    });
+  const inputs = [box(0), box(1)];
+  const read = () => {
+    const v = inputs.map((i) => Number(i.value));
+    const filled = inputs.every((i) => i.value !== "" && Number.isFinite(Number(i.value)));
+    const inRange = filled && v.every((x) => x >= Number(min) && x <= Number(max));
+    const ok = inRange && v[0] <= v[1];
+    for (const i of inputs) i.setAttribute("aria-invalid", String(!ok));
+    error.textContent = ok
+      ? ""
+      : !inRange
+        ? `Use numbers from ${min} to ${max}.`
+        : `${labels[0]} can't be more than ${labels[1].toLowerCase()}.`;
+    return ok ? v : null;
+  };
+  for (const i of inputs) {
+    i.addEventListener("input", () => {
+      const v = read();
+      if (v && onInput) onInput(v);
+    });
+    i.addEventListener("change", () => {
+      const v = read();
+      if (v && onCommit) onCommit(v);
+    });
+  }
+  const cell = (i) =>
+    el(
+      "div",
+      { class: "num" },
+      el("label", { for: inputs[i].id }, labels[i]),
+      el("span", { class: "field-value" }, inputs[i], unit),
+    );
+  const root = el(
+    "div",
+    { class: "field pair", role: "group", "aria-labelledby": `${id}-l` },
+    el("div", { class: "field-head" }, el("span", { class: "field-label", id: `${id}-l` }, label)),
+    el("div", { class: "pair-grid" }, cell(0), cell(1)),
+    error,
+    hintNode,
+  );
+  return {
+    root,
+    inputs,
+    set(pair) {
+      if (inputs.includes(document.activeElement)) return;
+      const p = Array.isArray(pair) ? pair : [];
+      inputs.forEach((i, k) => {
+        i.value = p[k] === undefined ? "" : String(p[k]);
+        i.removeAttribute("aria-invalid");
+      });
+      error.textContent = "";
+    },
+  };
+}

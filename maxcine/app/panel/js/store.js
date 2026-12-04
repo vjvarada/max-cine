@@ -48,6 +48,17 @@ let latestServerAt = 0;
 
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
+const isPlainObject = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
+
+/** Merge `patch` into `base` as the service's PATCH /api/config does: objects merge, all else replaces. */
+export function deepMerge(base, patch) {
+  const out = { ...(isPlainObject(base) ? base : {}) };
+  for (const [k, v] of Object.entries(patch || {})) {
+    out[k] = isPlainObject(v) && isPlainObject(out[k]) ? deepMerge(out[k], v) : structuredClone(v);
+  }
+  return out;
+}
+
 export function isHeld(section) {
   return holds[section] > 0 || performance.now() < quietUntil[section];
 }

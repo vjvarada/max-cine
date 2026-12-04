@@ -5,11 +5,7 @@ import { rectToQuad } from "./geometry.js";
 
 const num = (v, fallback = 0) => (typeof v === "number" && Number.isFinite(v) ? v : fallback);
 
-/** Defaults for config keys that later slices add (layers.*, audio.delay_ms). */
-export const LAYER_DEFAULTS = {
-  glow: { enabled: true, intensity: 0.6, smoothing_ms: 200 },
-  edge_extend: { enabled: false, intensity: 0.5, smoothing_ms: 120 },
-};
+/** Defaults for config keys the service may leave out (the schema's defaults). */
 export const AUDIO_DEFAULTS = { delay_ms: 0 };
 
 function readSize(res) {
@@ -146,19 +142,16 @@ export function describeMatch(match) {
     .join(", ");
 }
 
-/** The config as the panel uses it, with defaults for keys the server does not have yet. */
+/** The config as the panel uses it, with defaults for keys the server leaves out. */
 export function readConfig(c) {
   const cfg = c || {};
-  const layers = cfg.layers || {};
-  const read = (name) => ({ ...LAYER_DEFAULTS[name], ...(layers[name] || {}) });
+  const layers = cfg.layers && typeof cfg.layers === "object" ? cfg.layers : {};
   return {
     intensity: num(cfg.intensity, 0.5),
     delayFrames: Math.round(num(cfg.delay_frames, 0)),
     audioDelay: num(cfg.audio && cfg.audio.delay_ms, AUDIO_DEFAULTS.delay_ms),
     hasAudio: !!(cfg.audio && typeof cfg.audio === "object"),
-    hasLayers: !!(cfg.layers && typeof cfg.layers === "object"),
-    layers: { glow: read("glow"), edge_extend: read("edge_extend") },
-    rawLayers: layers,
+    layers, // per-layer settings as saved; js/layers.js holds the defaults
     roles: cfg.display_roles || {},
   };
 }

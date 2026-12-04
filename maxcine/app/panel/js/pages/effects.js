@@ -1,42 +1,44 @@
-// Effects: overall strength, and the glow and edge-extension layers (on or off, intensity,
-// smoothing). `layers.*` arrives with a later slice; until the service knows it, a PATCH is
-// refused with a 422 and the page says so gently, keeping what the member set on screen.
+// Effects: overall strength, and one panel per effect layer, built from js/layers.js.
+//
+// Each layer saves on its own: one writer and one PATCH per layer, carrying only that layer's
+// changed keys ({"layers": {"motion_grid": {"intensity": 0.3}}}; the service deep-merges). So a
+// layer the service's schema does not know yet (a 422 naming it) fails alone: that panel shows
+// a calm note and keeps the member's values on screen, and the other layers keep saving.
 
 import { api } from "../api.js";
-import { configWriter, createWriter, serverState, store, subscribe } from "../store.js";
-import { el, note, rangeField, switchControl } from "../ui.js";
-import { LAYER_DEFAULTS, readConfig } from "../wire.js";
-
-const LAYERS = [
-  {
-    key: "glow",
-    title: "Glow",
-    desc: "Soft light that spills from the TV onto the wall, in the picture's colours.",
-  },
-  {
-    key: "edge_extend",
-    title: "Edge extension",
-    desc: "Stretches the picture's own edges outward, so the image seems to carry on past the TV.",
-  },
-];
+import { LAYERS } from "../layers.js";
+import { configWriter, createWriter, deepMerge, serverState, store, subscribe } from "../store.js";
+import { colorInput, el, note, pairField, rangeField, segmented, switchControl } from "../ui.js";
+import { readConfig } from "../wire.js";
 
 const dom = { layers: {} };
-let unsupported = false;
-let draft = null; // what the member set while the service could not take it
-
-const layersWriter = createWriter("config", api.patchConfig, {
-  describe: "That effect setting",
-  onError: (err) => {
-    if (err.isUnknownKey && err.isUnknownKey("layers")) {
-      unsupported = true;
-      render();
-      return true;
-    }
-    return false;
-  },
-});
+const unsupported = new Set(); // layer keys the service refused as unknown
+const drafts = {}; // layer key -> what the member set, kept on screen while the service can't take it
+const writers = {};
 
 export const effectsPage = { mount };
+
+const fix = (v) => +Number(v).toFixed(6); // drop float noise from scaling (0.15 * 100)
+const defaultsOf = (layer) => Object.fromEntries(layer.controls.map((c) => [c.key, structuredClone(c.default)]));
+
+function writerFor(layer) {
+  if (!writers[layer.key]) {
+    writers[layer.key] = createWriter("config", api.patchConfig, {
+      merge: deepMerge,
+      describe: `The ${layer.title.toLowerCase()} setting`,
+      onError: (err) => {
+        // Unknown to this service: the layer itself, or (an older service) the whole `layers` key.
+        if (err.isUnknownKey && (err.isUnknownKey(layer.key) || err.isUnknownKey("layers"))) {
+          unsupported.add(layer.key);
+          render();
+          return true;
+        }
+        return false;
+      },
+    });
+  }
+  return writers[layer.key];
+}
 
 function mount(body) {
   dom.intensity = rangeField({
@@ -53,16 +55,17 @@ function mount(body) {
     },
     onCommit: () => configWriter.flush(),
   });
-  dom.note = el("div");
 
-  const panels = LAYERS.map((layer) => layerPanel(layer));
   body.append(
     el(
       "div",
       { class: "stack" },
       el("section", { class: "panel", "aria-label": "Overall strength" }, dom.intensity.root),
-      dom.note,
-      el("div", { class: "cols" }, panels),
+      el(
+        "div",
+        { class: "cols layers" },
+        LAYERS.map((layer) => layerPanel(layer)),
+      ),
     ),
   );
   subscribe((state, reason) => {
@@ -71,102 +74,205 @@ function mount(body) {
   if (store.state) render();
 }
 
-function layerPanel({ key, title, desc }) {
-  const headId = `layer-${key}-h`;
-  const toggle = switchControl({ label: `${title} on`, onChange: (on) => change(key, { enabled: on }, true) });
-  toggle.root.setAttribute("aria-label", `${title}`);
-  toggle.root.querySelector(".switch-label").classList.add("visually-hidden");
-  const intensity = rangeField({
-    label: "Intensity",
-    min: 0,
-    max: 100,
-    step: 1,
-    scale: 100,
-    unit: "%",
-    onInput: (v) => change(key, { intensity: Math.round(v * 100) / 100 }),
-    onCommit: commit,
-  });
-  const smoothing = rangeField({
-    label: "Smoothing",
-    min: 0,
-    max: 1000,
-    step: 10,
-    inputMax: 5000,
-    unit: "ms",
-    hint: "Higher is calmer. Lower follows the picture faster.",
-    onInput: (v) => change(key, { smoothing_ms: Math.round(v) }),
-    onCommit: commit,
-  });
-  intensity.input.setAttribute("aria-label", `${title} intensity`);
-  intensity.range.setAttribute("aria-label", `${title} intensity slider`);
-  smoothing.input.setAttribute("aria-label", `${title} smoothing`);
-  smoothing.range.setAttribute("aria-label", `${title} smoothing slider`);
+// ── Building ──────────────────────────────────────────────────────────────────────────────
+
+function layerPanel(layer) {
+  const headId = `layer-${layer.key}-h`;
+  const controls = {};
+  const main = [];
+  const more = [];
+  let toggle = null;
+  for (const c of layer.controls) {
+    if (c.kind === "switch") {
+      toggle = switchControl({ label: layer.title, onChange: (on) => change(layer, { [c.key]: on }, true) });
+      toggle.root.setAttribute("aria-label", layer.title);
+      toggle.root.querySelector(".switch-label").classList.add("visually-hidden");
+      controls[c.key] = toggle;
+      continue;
+    }
+    const ctl = buildControl(layer, c);
+    controls[c.key] = ctl;
+    (c.advanced ? more : main).push(ctl.root);
+  }
+  const noteBox = el("div", { hidden: true });
+  const details = more.length
+    ? el("details", { class: "more" }, el("summary", {}, "More settings"), el("div", { class: "more-body" }, more))
+    : null;
   const root = el(
     "section",
-    { class: "panel", "aria-labelledby": headId },
-    el("div", { class: "panel-head" }, el("h2", { id: headId }, title), toggle.root),
-    el("p", { class: "panel-desc" }, desc),
-    intensity.root,
-    smoothing.root,
+    { class: "panel layer", "aria-labelledby": headId, dataset: { layer: layer.key } },
+    el("div", { class: "panel-head" }, el("h2", { id: headId }, layer.title), toggle && toggle.root),
+    el("p", { class: "panel-desc" }, layer.desc),
+    noteBox,
+    main,
+    details,
   );
-  dom.layers[key] = { root, toggle, intensity, smoothing };
+  dom.layers[layer.key] = { root, controls, noteBox };
   return root;
 }
 
-function currentLayers() {
-  if (unsupported && draft) return structuredClone(draft);
-  const cfg = readConfig(store.state && store.state.config);
-  return { ...structuredClone(cfg.rawLayers), glow: cfg.layers.glow, edge_extend: cfg.layers.edge_extend };
+function buildControl(layer, c) {
+  const name = `${layer.title} ${c.label.toLowerCase()}`;
+  if (c.kind === "number") {
+    const s = c.scale || 1;
+    const toStored = (v) => fix(c.integer ? Math.round(v) : Math.round(v / c.step) * c.step);
+    const f = rangeField({
+      label: c.label,
+      min: fix(c.min * s),
+      max: fix(c.max * s),
+      step: fix(c.step * s),
+      inputMin: fix((c.inputMin ?? c.min) * s),
+      inputMax: fix((c.inputMax ?? c.max) * s),
+      unit: c.unit,
+      scale: s,
+      hint: c.hint,
+      onInput: (v) => change(layer, { [c.key]: toStored(v) }),
+      onCommit: (v) => change(layer, { [c.key]: toStored(v) }, true),
+    });
+    f.input.setAttribute("aria-label", name);
+    f.range.setAttribute("aria-label", `${name} slider`);
+    return f;
+  }
+  if (c.kind === "choice") {
+    const seg = segmented({
+      label: name,
+      options: c.options,
+      value: c.default,
+      onChange: (v) => change(layer, { [c.key]: v }, true),
+    });
+    const root = el(
+      "div",
+      { class: "field" },
+      el("div", { class: "field-head" }, el("span", { class: "field-label", "aria-hidden": "true" }, c.label), seg.root),
+    );
+    return { root, set: seg.set };
+  }
+  if (c.kind === "color") {
+    const well = colorInput({
+      label: name,
+      onInput: (rgb) => change(layer, { [c.key]: rgb }),
+      onCommit: (rgb) => change(layer, { [c.key]: rgb }, true),
+    });
+    const root = el(
+      "div",
+      { class: "field" },
+      el("div", { class: "field-head" }, el("span", { class: "field-label", "aria-hidden": "true" }, c.label), well.root),
+      c.hint ? el("p", { class: "hint" }, c.hint) : null,
+    );
+    return { root, set: well.set };
+  }
+  if (c.kind === "pair") {
+    const p = pairField({
+      label: c.label,
+      labels: c.labels,
+      min: c.min,
+      max: c.max,
+      step: c.step,
+      unit: c.unit,
+      hint: c.hint,
+      onInput: (v) => change(layer, { [c.key]: v }),
+      onCommit: (v) => change(layer, { [c.key]: v }, true),
+    });
+    p.inputs.forEach((i, k) => i.setAttribute("aria-label", `${name}, ${c.labels[k].toLowerCase()}`));
+    return p;
+  }
+  if (c.kind === "palette") return paletteControl(layer, c, name);
+  throw new Error(`unknown control kind ${c.kind}`);
 }
 
-/** Change one layer. While the service cannot take layers, only a release (commit) retries. */
-function change(key, partial, commit = false) {
+/** One colour well per palette entry. The palette's length comes from the saved value. */
+function paletteControl(layer, c, name) {
+  const wells = el("div", { class: "palette", role: "group", "aria-label": name });
+  let current = [];
+  const send = (commit) => change(layer, { [c.key]: structuredClone(current) }, commit);
+  function build(colors) {
+    wells.replaceChildren(
+      ...colors.map((rgb, i) => {
+        const w = colorInput({
+          label: `${name}, colour ${i + 1}`,
+          onInput: (v) => {
+            current[i] = v;
+            send(false);
+          },
+          onCommit: (v) => {
+            current[i] = v;
+            send(true);
+          },
+        });
+        w.set(rgb);
+        return w.root;
+      }),
+    );
+  }
+  const root = el(
+    "div",
+    { class: "field" },
+    el("div", { class: "field-head" }, el("span", { class: "field-label", "aria-hidden": "true" }, c.label), wells),
+    c.hint ? el("p", { class: "hint" }, c.hint) : null,
+  );
+  return {
+    root,
+    set(colors) {
+      const list = Array.isArray(colors) && colors.length ? colors : c.default;
+      if (wells.contains(document.activeElement) && list.length === current.length) return;
+      current = structuredClone(list);
+      build(current);
+    },
+  };
+}
+
+// ── Saving ────────────────────────────────────────────────────────────────────────────────
+
+/** Change some keys of one layer. While the service can't take the layer, only a commit retries. */
+function change(layer, partial, commit = false) {
   if (!store.state) return;
-  const layers = currentLayers();
-  layers[key] = { ...LAYER_DEFAULTS[key], ...layers[key], ...partial };
-  draft = layers;
-  if (unsupported) {
+  const k = layer.key;
+  drafts[k] = { ...(drafts[k] || {}), ...structuredClone(partial) };
+  const w = writerFor(layer);
+  if (unsupported.has(k)) {
     render();
     if (commit) {
-      layersWriter.push({ layers });
-      layersWriter.flush();
+      w.push({ layers: { [k]: structuredClone(drafts[k]) } });
+      w.flush();
     }
     return;
   }
-  layersWriter.push({ layers }, { ...store.state.config, layers });
-  if (commit) layersWriter.flush();
+  const patch = { layers: { [k]: partial } };
+  w.push(patch, deepMerge(store.state.config, patch));
+  if (commit) w.flush();
 }
 
-function commit() {
-  if (unsupported && draft) {
-    layersWriter.push({ layers: structuredClone(draft) });
-  }
-  layersWriter.flush();
-}
+// ── Showing ───────────────────────────────────────────────────────────────────────────────
 
 function render() {
   if (!store.state) return;
   const cfg = readConfig(store.state.config);
-  const server = serverState();
-  if (server && readConfig(server.config).hasLayers) unsupported = false; // the service knows layers now
+  const known = readConfig(serverState() && serverState().config).layers;
   dom.intensity.set(cfg.intensity);
-  const layers = unsupported && draft ? draft : cfg.layers;
-  for (const { key } of LAYERS) {
-    const l = { ...LAYER_DEFAULTS[key], ...layers[key] };
-    const d = dom.layers[key];
-    d.toggle.set(l.enabled);
-    d.intensity.set(l.intensity);
-    d.smoothing.set(l.smoothing_ms);
-    d.root.classList.toggle("is-off", !l.enabled);
+  for (const layer of LAYERS) {
+    const k = layer.key;
+    if (k in known) unsupported.delete(k); // the service has saved this layer, so it knows it
+    const off = unsupported.has(k);
+    const values = { ...defaultsOf(layer), ...(cfg.layers[k] || {}), ...(off ? drafts[k] : {}) };
+    const d = dom.layers[k];
+    for (const c of layer.controls) {
+      d.controls[c.key].set(values[c.key]);
+      if (c.showIf) {
+        const show = Object.entries(c.showIf).every(([key, want]) => values[key] === want);
+        d.controls[c.key].root.hidden = !show;
+      }
+    }
+    d.root.classList.toggle("is-off", values.enabled === false);
+    d.root.classList.toggle("is-unavailable", off);
+    d.noteBox.hidden = !off;
+    d.noteBox.replaceChildren(
+      ...(off
+        ? [
+            note(
+              `${layer.title} isn't available on this Max Cine service yet. It arrives with a later update; until then changes here are not saved.`,
+            ),
+          ]
+        : []),
+    );
   }
-  dom.note.hidden = !unsupported;
-  dom.note.replaceChildren(
-    ...(unsupported
-      ? [
-          note(
-            "Glow and edge extension settings aren't available on this Max Cine service yet. They arrive with a later update; until then these controls are not saved.",
-          ),
-        ]
-      : []),
-  );
 }

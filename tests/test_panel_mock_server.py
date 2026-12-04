@@ -13,7 +13,7 @@ import urllib.request
 import pytest
 
 from maxcine.profile import tv_rect_to_quad
-from tools.panel_mock_server import make_server, read_frame, rect_to_quad
+from tools.panel_mock_server import ApiError, make_server, read_frame, rect_to_quad
 
 
 @pytest.fixture
@@ -101,22 +101,48 @@ def test_room_profile_patch_rules(mock):
         assert status == 422 and err["error"] == "validation", bad
 
 
-def test_config_rejects_keys_the_schema_lacks_until_layers_land(mock):
+def test_config_follows_the_repo_schema_and_names_unknown_layers(mock):
     _, base = mock()
     status, err, _ = call(base, "PATCH", "/api/config", {"layers": {"glow": {"enabled": True}}})
-    assert status == 422 and "'layers'" in err["detail"] and "Additional properties" in err["detail"]
+    assert status == 422
+    assert err["detail"] == "layers: Additional properties are not allowed ('glow' was unexpected)"
+    status, cfg, _ = call(base, "PATCH", "/api/config", {"layers": {"motion_grid": {"intensity": 0.3}}})
+    assert status == 200 and cfg["layers"] == {"motion_grid": {"intensity": 0.3}}
+    status, cfg, _ = call(base, "PATCH", "/api/config", {"layers": {"motion_grid": {"style": "dots"}}})
+    assert status == 200 and cfg["layers"]["motion_grid"] == {"intensity": 0.3, "style": "dots"}, "deep merge"
+    assert call(base, "PATCH", "/api/config", {"layers": {"motion_grid": {"style": "stars"}}})[0] == 422
+    assert call(base, "PATCH", "/api/config", {"layers": {"particles": {"count": 1.5}}})[0] == 422
     status, cfg, _ = call(base, "PATCH", "/api/config", {"intensity": 0.25, "delay_frames": 4})
     assert status == 200 and cfg["intensity"] == 0.25 and cfg["delay_frames"] == 4
     status, cfg, _ = call(base, "PATCH", "/api/config", {"audio": {"delay_ms": 80}})
     assert status == 200 and cfg["audio"] == {"delay_ms": 80}
     assert call(base, "PATCH", "/api/config", {"audio": {"delay_ms": 6000}})[0] == 422
-    _, base2 = mock(with_layers=True)
-    status, cfg, _ = call(base2, "PATCH", "/api/config", {"layers": {"glow": {"enabled": False}}})
-    assert (
-        status == 200
-        and cfg["layers"]["glow"]["enabled"] is False
-        and cfg["layers"]["glow"]["intensity"] == 0.7
-    )
+    assert call(base, "PATCH", "/api/config", {"nope": 1})[1]["detail"].startswith("<root>: Additional")
+
+
+def test_mock_422_matches_the_real_store():
+    from maxcine.app.store import ValidationFailure, deep_merge, validate_config
+    from tools.panel_mock_server import MockApi
+
+    api = MockApi()
+    for patch in ({"layers": {"glow": {}, "edge_extend": {}}}, {"layers": {"motion_grid": {"bogus": 1}}}):
+        with pytest.raises(ValidationFailure) as real:
+            validate_config(deep_merge(api.config, patch))
+        with pytest.raises(ApiError) as mocked:
+            api.patch_config(patch)
+        assert mocked.value.detail == str(real.value)
+
+
+def test_with_glow_accepts_the_mc19_layers(mock):
+    _, base = mock(with_glow=True)
+    status, cfg, _ = call(base, "PATCH", "/api/config", {"layers": {"glow": {"enabled": False}}})
+    assert status == 200 and cfg["layers"]["glow"] == {
+        "enabled": False,
+        "intensity": 0.7,
+        "smoothing_ms": 250,
+    }
+    status, cfg, _ = call(base, "PATCH", "/api/config", {"layers": {"motion_grid": {"enabled": False}}})
+    assert status == 200 and cfg["layers"]["motion_grid"] == {"enabled": False}
 
 
 def test_presets_flow(mock):

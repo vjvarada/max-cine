@@ -16,4 +16,7 @@ Parent: [root AGENTS.md](../../AGENTS.md). Plan: [docs/project-plan.md](../../do
 
 ## Status
 
-Skeleton only: `__init__.py` and this file. No feature code yet.
+- `manual/` (MC-1.8, built): `PlacementEditor` (TV rect numeric, TV corners, wall corners; keys and mouse), the overlay Layer, numpy geometry (rect/quad, percent, clamp, corner-pin homography, TV mask with dilation, feather and ramp), and atomic room-profile save/load. CLI: `tools/tv_placement.py`. Starting profile: `config/room-standin.json`.
+- Not wired to a real Renderer yet: it is built against the pinned MC-1.5 API and tested with a `FakeRenderer`. The mask and warp shaders are MC-1.5's; `manual/geometry.py` is their CPU reference.
+- Open: the dark-room photo (done-when 1) needs the member, real hardware and MC-1.5 merged.
+- Camera-based calibration: not started.

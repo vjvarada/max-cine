@@ -81,12 +81,59 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "glow": {
+          "description": "Soft light from the colours just inside the TV edge.",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": { "type": "boolean", "default": true },
+            "intensity": { "$ref": "#/$defs/layer_intensity", "default": 0.8 },
+            "smoothing_ms": { "$ref": "#/$defs/layer_smoothing_ms", "default": 100 },
+            "reach": { "$ref": "#/$defs/layer_reach", "default": 0.9 }
+          }
+        },
+        "edge_extend": {
+          "description": "The TV picture mirrored outward from each edge, heavily blurred.",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": { "type": "boolean", "default": true },
+            "intensity": { "$ref": "#/$defs/layer_intensity", "default": 0.7 },
+            "smoothing_ms": { "$ref": "#/$defs/layer_smoothing_ms", "default": 100 },
+            "reach": { "$ref": "#/$defs/layer_reach", "default": 0.45 },
+            "blur": {
+              "description": "Blur at the TV edge: 0 is soft, 1 is very soft. It always grows with distance.",
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1,
+              "default": 0.5
+            }
+          }
+        },
         "motion_grid": { "$ref": "#/$defs/motion_grid_layer" },
         "particles": { "$ref": "#/$defs/particles_layer" }
       }
     }
   },
   "$defs": {
+    "layer_intensity": {
+      "description": "Strength of this layer. 0 draws nothing (transparent black).",
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1
+    },
+    "layer_smoothing_ms": {
+      "description": "Time constant of the exponential smoothing over time. 0 is off.",
+      "type": "number",
+      "minimum": 0,
+      "maximum": 150
+    },
+    "layer_reach": {
+      "description": "How far the light reaches from the TV edge, in TV heights (it falls to 5% there).",
+      "type": "number",
+      "exclusiveMinimum": 0,
+      "maximum": 3
+    },
     "rgb": {
       "type": "array",
       "items": { "type": "number", "minimum": 0, "maximum": 1 },

@@ -124,9 +124,17 @@ def _check_mask(mask: Any) -> None:
             raise _invalid(f"mask/{k}: must be a number of 0 or more")
 
 
-def config_validator(with_glow: bool = False) -> Draft202012Validator:
-    """A validator for the repo's config schema; with_glow adds layers.glow and layers.edge_extend."""
+def config_validator(with_glow: bool = False, without_glow: bool = False) -> Draft202012Validator:
+    """A validator for the repo's config schema.
+
+    with_glow adds the panel's guess of layers.glow and layers.edge_extend (from before MC-1.9 merged);
+    without_glow removes the repo's own glow and edge_extend, to exercise the "not available yet" path.
+    """
     schema = json.loads(CONFIG_SCHEMA.read_text(encoding="utf-8"))
+    if without_glow:
+        props = schema["properties"].get("layers", {}).get("properties", {})
+        props.pop("glow", None)
+        props.pop("edge_extend", None)
     if with_glow:
         layers = schema["properties"].setdefault(
             "layers", {"type": "object", "additionalProperties": False, "properties": {}}
@@ -177,9 +185,9 @@ def _sample_displays() -> list[dict[str, Any]]:
 class MockApi:
     """The whole service state, in memory. Thread-safe behind one lock."""
 
-    def __init__(self, with_glow: bool = False, mode_unavailable: bool = False):
+    def __init__(self, with_glow: bool = False, mode_unavailable: bool = False, without_glow: bool = False):
         self.with_glow = with_glow
-        self.validator = config_validator(with_glow)
+        self.validator = config_validator(with_glow, without_glow)
         self.mode_unavailable = mode_unavailable
         self.lock = threading.RLock()
         self.log: list[tuple[str, str, Any]] = []  # (method, path, body) of every API write and read
@@ -640,12 +648,13 @@ def make_server(
     port: int = 8770,
     *,
     with_glow: bool = False,
+    without_glow: bool = False,
     mode_unavailable: bool = False,
     panel_dir: Path = PANEL_DIR,
     quiet: bool = False,
 ) -> MockServer:
     """Build a mock server; call serve_forever() on it. Port 0 picks a free port (server.server_port)."""
-    api = MockApi(with_glow=with_glow, mode_unavailable=mode_unavailable)
+    api = MockApi(with_glow=with_glow, mode_unavailable=mode_unavailable, without_glow=without_glow)
     handler = type("BoundHandler", (Handler,), {"api": api, "panel_dir": Path(panel_dir), "quiet": quiet})
     server = MockServer((host, port), handler)
     server.api = api

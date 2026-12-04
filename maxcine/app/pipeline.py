@@ -39,17 +39,32 @@ class FrameFeeder:
 
 
 class WallLight:
-    """The glow and the edge extension on a renderer, fed from a capture source."""
+    """The mirror, the glow and the edge extension on a renderer, fed from a capture source."""
 
-    def __init__(self, renderer: Any, config: dict[str, Any], capture: Any, *, upload_rgb=None, layers=None):
+    def __init__(
+        self,
+        renderer: Any,
+        config: dict[str, Any],
+        capture: Any,
+        *,
+        upload_rgb=None,
+        layers=None,
+        mirror=None,
+    ):
         if upload_rgb is None:
             from maxcine.render.core import upload_rgb
         if layers is None:
             from maxcine.render.layers import wall_light_layers as layers
+        if mirror is None:
+            from maxcine.render.layers.mirror import MirrorLayer, MirrorSettings
+
+            mirror = MirrorLayer(MirrorSettings.from_config(config))
         self.renderer = renderer
+        self.mirror = mirror  # the straight TV copy, at the very bottom (off unless layers.mirror.enabled)
         self.glow, self.edge = layers(config)  # one shared analyser inside
         renderer.intensity = float(config["intensity"])
-        renderer.add_layer(self.glow)  # the glow at the bottom, the edge extension over it
+        renderer.add_layer(self.mirror)
+        renderer.add_layer(self.glow)  # the glow over the mirror, the edge extension over it
         renderer.add_layer(self.edge)
         self.feeder = FrameFeeder(renderer.ctx, upload_rgb, capture)
 
@@ -64,3 +79,7 @@ class WallLight:
         self.renderer.intensity = float(config["intensity"])
         self.glow.settings = GlowSettings.from_config(config)
         self.edge.settings = EdgeExtendSettings.from_config(config)
+        if hasattr(self.mirror, "settings"):
+            from maxcine.render.layers.mirror import MirrorSettings
+
+            self.mirror.settings = MirrorSettings.from_config(config)

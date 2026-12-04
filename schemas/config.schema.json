@@ -81,6 +81,16 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "mirror": {
+          "description": "The TV picture copied straight onto the wall, scaled to fill it; the TV area is masked. No analysis.",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": { "type": "boolean", "default": false },
+            "intensity": { "$ref": "#/$defs/layer_intensity", "default": 1.0 },
+            "fit": { "enum": ["fill", "stretch"], "default": "fill" }
+          }
+        },
         "glow": {
           "description": "Soft light from the colours just inside the TV edge.",
           "type": "object",

@@ -132,7 +132,8 @@ def test_live_wires_capture_layers_and_intensity_on_one_thread(rig):
     rig.live.set_mode("live")
     r = FakeRenderer.instances[0]
     assert rig.opened[0].device == "TV" and r.intensity == rig.store.config["intensity"]
-    assert len(r.layers) == 2  # glow under edge extension
+    assert len(r.layers) == 3  # the mirror at the bottom, then the glow, then the edge extension
+    assert r.layers[0].name == "mirror"
     frame = SimpleNamespace(frame_index=1, small=np.zeros((2, 2, 3)), medium=np.zeros((4, 4, 3)))
     rig.capture.frame = frame
     assert _wait(lambda: r.inputs.get("capture_frame") is frame)

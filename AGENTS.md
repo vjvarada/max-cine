@@ -140,3 +140,4 @@ Each folder below holds an `AGENTS.md` that states what the module owns and what
 | [maxcine/player/](maxcine/player/AGENTS.md) | Prepared mode playback |
 | [maxcine/safety/](maxcine/safety/AGENTS.md) | The flash-safety limiter |
 | [maxcine/context/](maxcine/context/AGENTS.md) | What is playing: app, title, position, YouTube id and metadata |
+| [maxcine/displays.py](maxcine/displays.py) | Display enumeration and the TV / projector role resolver (no folder AGENTS.md; package-level module) |

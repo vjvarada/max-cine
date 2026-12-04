@@ -11,8 +11,9 @@ Definitions (they are printed with the numbers, so a reader does not have to gue
   queue absorbed anything.
 - vblank_deficit: round(elapsed / period) - intervals over the whole run. It is only as exact as the
   nominal refresh rate; `measured_hz` shows the real cadence.
-- cpu_ms: CPU time from the top of the frame to the swap call (events, on_frame, stage submission,
-  present). gpu_ms: GPU time of the pipeline and present, from a timer query.
+- cpu_ms: render-thread CPU time from the top of the frame to the swap call (queued GL calls, input
+  callbacks, on_frame, stage submission, present). Window messages are pumped on another thread and
+  are not in it. gpu_ms: GPU time of the pipeline and present, from a timer query.
   frame_ms: max(cpu_ms, gpu_ms), the cost that must fit inside a refresh period.
 - The first `warmup_s` seconds after the first swap are excluded (window creation, shader compiles).
 """

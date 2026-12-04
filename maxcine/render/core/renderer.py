@@ -13,6 +13,7 @@ import sys
 import threading
 import time
 import warnings
+from collections import deque
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import Any
@@ -210,7 +211,18 @@ class Presenter:
 
 
 class Renderer:
-    """A borderless full-screen window on one monitor, running the fixed pipeline every vsync."""
+    """A borderless full-screen window on one monitor, running the fixed pipeline every vsync.
+
+    Threads. The thread that creates the Renderer owns the window and, during `run()`, only pumps
+    its events. A render thread owns the GL context and does everything else, in this order each
+    frame: queued GL calls, the input callbacks (on_key, on_mouse_button, on_cursor), on_frame, the
+    pipeline, present, swap. So all user code runs on one thread with the GL context current, and a
+    slow window message (activation, IME, accessibility) never delays a frame.
+
+    Calls that touch GL (add_layer, set_overlay, set_stats_overlay, set_final_stage, enable_spout,
+    disable_spout, set_room_profile) made from another thread during `run()` are queued and applied
+    at the start of the next frame. Outside `run()` they apply at once.
+    """
 
     def __init__(
         self,
@@ -246,16 +258,25 @@ class Renderer:
         self.presenter = Presenter(self.ctx)
         self.warmup_s = warmup_s
         self.gpu_timing = gpu_timing
+        self._vsync = vsync
         self._queries = [self.ctx.query(time=True) for _ in range(3)] if gpu_timing else []
         self._inputs: dict[str, Any] = {}
-        self._pending_profile: dict[str, Any] | None = None
         self._apply_profile_inputs(room_profile)
         self._key_cbs: list[Callable] = []
         self._button_cbs: list[Callable] = []
         self._cursor_cbs: list[Callable] = []
         self._stats: FrameStats | None = None
         self._spout: SpoutSender | None = None
+        self._owner = threading.get_ident()
+        self._render_thread: int | None = None
+        self._running = False
+        self._ops: deque[Callable[[], None]] = deque()
+        self._events: deque[tuple] = deque()
         self._stop = threading.Event()
+        self._done = threading.Event()
+        self._error: BaseException | None = None
+        self._win_size = tuple(glfw.get_window_size(self._window))
+        self._fb_size = tuple(glfw.get_framebuffer_size(self._window))
         glfw.set_key_callback(self._window, self._glfw_key)
         glfw.set_mouse_button_callback(self._window, self._glfw_button)
         glfw.set_cursor_pos_callback(self._window, self._glfw_cursor)
@@ -316,18 +337,30 @@ class Renderer:
 
     @property
     def framebuffer_size(self) -> tuple[int, int]:
-        return tuple(glfw.get_framebuffer_size(self._window))
+        """The window's framebuffer: the monitor's native mode, in pixels."""
+        return self._fb_size
 
     # --- pipeline --------------------------------------------------------------------------------
 
+    def _gl(self, fn: Callable[[], None]) -> None:
+        """Run a GL-touching call now if this thread may, else queue it for the next frame."""
+        if self._running and threading.get_ident() != self._render_thread:
+            self._ops.append(fn)
+        else:
+            fn()
+
+    def _run_ops(self) -> None:
+        while self._ops:
+            self._ops.popleft()()
+
     def add_layer(self, layer: Layer) -> None:
-        self.pipeline.add_layer(layer)
+        self._gl(lambda: self.pipeline.add_layer(layer))
 
     def set_input(self, key: str, value: Any) -> None:
         self._inputs[key] = value
 
     def set_room_profile(self, profile: dict[str, Any]) -> None:
-        """Check the profile now; the warp and the mask change on the next frame."""
+        """Check the profile now (raises if it is unusable); apply the warp and mask on the next frame."""
         res = profile["projector_resolution"]
         if (int(res["width"]), int(res["height"])) != self.render_size:
             raise ValueError(
@@ -337,7 +370,13 @@ class Renderer:
             geometry.dilate_quad(profile_tv_quad(profile), float(profile["mask"]["dilation_px"]))
         )
         geometry.homography(geometry.rect_quad(*self.render_size), profile["wall_warp_quad"])
-        self._pending_profile = profile
+        self._ops.append(lambda: self._apply_profile(profile))
+        if not self._running:
+            self._run_ops()
+
+    def _apply_profile(self, profile: dict[str, Any]) -> None:
+        self.pipeline.set_room_profile(profile)
+        self._apply_profile_inputs(profile)
 
     def _apply_profile_inputs(self, profile: dict[str, Any]) -> None:
         self._inputs.update(
@@ -350,15 +389,19 @@ class Renderer:
 
     def set_overlay(self, layer: Layer | None) -> None:
         """An overlay drawn in output space at `output_size`, after the mask, before the final slot."""
-        self.pipeline.set_overlay(layer)
+        self._gl(lambda: self.pipeline.set_overlay(layer))
 
     def set_stats_overlay(self, enabled: bool) -> None:
         """Show or hide the built-in frame-time overlay (also in the overlay slot)."""
-        self.pipeline.set_stats_overlay(FrameTimeOverlay(lambda: self._stats) if enabled else None)
+        self._gl(
+            lambda: self.pipeline.set_stats_overlay(
+                FrameTimeOverlay(lambda: self._stats) if enabled else None
+            )
+        )
 
-    def set_final_stage(self, stage: Stage) -> Stage:
+    def set_final_stage(self, stage: Stage) -> None:
         """Fill the final-stage slot (default: pass-through). It always runs last."""
-        return self.pipeline.set_final_stage(stage)
+        self._gl(lambda: self.pipeline.set_final_stage(stage))
 
     @property
     def intensity(self) -> float:
@@ -370,10 +413,17 @@ class Renderer:
 
     def enable_spout(self, name: str = "maxcine") -> None:
         """Send every final frame to Spout receivers under this name (debugging)."""
-        self.disable_spout()
-        self._spout = SpoutSender(name)
+
+        def enable() -> None:
+            self._disable_spout_now()
+            self._spout = SpoutSender(name)
+
+        self._gl(enable)
 
     def disable_spout(self) -> None:
+        self._gl(self._disable_spout_now)
+
+    def _disable_spout_now(self) -> None:
         if self._spout is not None:
             self._spout.release()
             self._spout = None
@@ -384,6 +434,8 @@ class Renderer:
         return self._stats
 
     # --- input -----------------------------------------------------------------------------------
+    # glfw calls these on the window thread; they only queue. The render thread calls the user's
+    # callbacks at the top of each frame.
 
     def on_key(self, cb: Callable[[int, int, int], None]) -> None:
         """cb(key, action, mods), glfw codes. Escape always closes the window."""
@@ -398,61 +450,108 @@ class Renderer:
         self._cursor_cbs.append(cb)
 
     def _to_output(self, x: float, y: float) -> tuple[float, float]:
-        w, h = glfw.get_window_size(self._window)
+        w, h = self._win_size
         ow, oh = self.output_size
         return (x * ow / max(w, 1), y * oh / max(h, 1))
 
     def _glfw_key(self, window, key, scancode, action, mods) -> None:
         if key == glfw.KEY_ESCAPE and action == glfw.PRESS:
             glfw.set_window_should_close(window, True)
-        for cb in self._key_cbs:
-            cb(key, action, mods)
+        self._events.append((self._key_cbs, (key, action, mods)))
 
     def _glfw_button(self, window, button, action, mods) -> None:
         x, y = self._to_output(*glfw.get_cursor_pos(window))
-        for cb in self._button_cbs:
-            cb(button, action, x, y)
+        self._events.append((self._button_cbs, (button, action, x, y)))
 
     def _glfw_cursor(self, window, x, y) -> None:
-        xo, yo = self._to_output(x, y)
-        for cb in self._cursor_cbs:
-            cb(xo, yo)
+        self._events.append((self._cursor_cbs, self._to_output(x, y)))
+
+    def _dispatch_events(self) -> None:
+        while self._events:
+            callbacks, args = self._events.popleft()
+            for cb in callbacks:
+                cb(*args)
 
     # --- loop ------------------------------------------------------------------------------------
 
     def stop(self) -> None:
         """Ask the running loop to exit after the current frame. Safe from any thread."""
         self._stop.set()
+        if self._running:
+            glfw.post_empty_event()
 
     def run(
         self, seconds: float | None = None, on_frame: Callable[[float, float], bool | None] | None = None
     ) -> dict:
         """Render until the window closes, `seconds` pass, `stop()` is called, or on_frame returns
-        False. Returns the frame stats summary.
+        False. Returns the frame stats summary. Call it on the thread that created the Renderer.
 
-        on_frame(t, dt) runs before each render; t is seconds since this run started. If it returns
-        exactly False, that frame is still rendered and presented, then the loop ends.
+        on_frame(t, dt) runs on the render thread before each render; t is seconds since this run
+        started. If it returns exactly False, that frame is still rendered and presented, then the
+        loop ends. An exception in on_frame, a callback or a layer stops the loop and is re-raised.
         """
+        if threading.get_ident() != self._owner:
+            raise RuntimeError("Renderer.run() must be called on the thread that created the Renderer")
+        if self._running:
+            raise RuntimeError("Renderer.run() is already running")
         self._stop.clear()
-        stats = self._stats = FrameStats(self.refresh_hz, warmup_s=self.warmup_s)
-        ctx, window, pipeline = self.ctx, self._window, self.pipeline
-        fb_size = self.framebuffer_size
-        queries = self._queries
+        self._done.clear()
+        self._error = None
+        self._stats = FrameStats(self.refresh_hz, warmup_s=self.warmup_s)
+        self._run_ops()
+        glfw.make_context_current(None)
+        self._running = True
+        worker = threading.Thread(
+            target=self._render_thread_main, args=(seconds, on_frame), name="maxcine-render", daemon=True
+        )
+        worker.start()
+        try:
+            while not self._done.is_set():
+                glfw.wait_events_timeout(0.1)
+                if glfw.window_should_close(self._window):
+                    self._stop.set()
+        finally:
+            self._stop.set()
+            worker.join()
+            self._running = False
+            self._render_thread = None
+            glfw.make_context_current(self._window)
+            self._run_ops()
+        if self._error is not None:
+            err, self._error = self._error, None
+            raise err
+        return self._stats.summary()
+
+    def _render_thread_main(self, seconds: float | None, on_frame) -> None:
+        try:
+            self._render_thread = threading.get_ident()
+            glfw.make_context_current(self._window)
+            glfw.swap_interval(1 if self._vsync else 0)
+            self._frame_loop(seconds, on_frame)
+        except BaseException as err:  # re-raised by run() on the window thread
+            self._error = err
+        finally:
+            try:
+                glfw.make_context_current(None)
+            finally:
+                self._done.set()
+                glfw.post_empty_event()
+
+    def _frame_loop(self, seconds: float | None, on_frame) -> None:
+        stats, ctx, window = self._stats, self.ctx, self._window
+        queries, fb_size = self._queries, self._fb_size
         clock = time.perf_counter
         start = prev = clock()
         frame = 0
         last_frame = False
-        while not last_frame and not self._stop.is_set() and not glfw.window_should_close(window):
+        while not last_frame and not self._stop.is_set():
             top = clock()
             t = top - start
             if seconds is not None and t >= seconds:
                 break
             dt, prev = top - prev, top
-            glfw.poll_events()
-            if self._pending_profile is not None:
-                profile, self._pending_profile = self._pending_profile, None
-                pipeline.set_room_profile(profile)
-                self._apply_profile_inputs(profile)
+            self._run_ops()
+            self._dispatch_events()
             if on_frame is not None and on_frame(t, dt) is False:
                 last_frame = True
             if queries:
@@ -466,7 +565,6 @@ class Renderer:
             if queries and frame >= 2:
                 stats.set_gpu_ms(index - 2, queries[(frame - 2) % 3].elapsed / 1e6)
             frame += 1
-        return stats.summary()
 
     def _draw(self, ctx: moderngl.Context, t: float, dt: float, fb_size: tuple[int, int]) -> None:
         frame = self.pipeline.render(self._inputs, t, dt)
@@ -475,10 +573,13 @@ class Renderer:
         self.presenter.present(frame, ctx.screen, fb_size)
 
     def close(self) -> None:
+        """Release GL objects and the window. Call it on the creating thread, outside run()."""
         if self._window is None:
             return
+        if self._running:
+            raise RuntimeError("stop the run before closing the Renderer")
         try:
-            self.disable_spout()
+            self._disable_spout_now()
             self.presenter.release()
             self.pipeline.release()
             self._queries = []  # moderngl queries have no release; the context frees them

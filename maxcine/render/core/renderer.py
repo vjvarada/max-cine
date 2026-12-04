@@ -140,8 +140,10 @@ def select_monitor(selector: Any, monitors: Sequence[MonitorInfo]) -> MonitorInf
     def by_rect(rect: Sequence[int]) -> MonitorInfo:
         want = tuple(int(v) for v in rect)
         hits = [m for m in monitors if m.rect == want]
-        if len(hits) != 1:
+        if not hits:
             raise fail(f"no single monitor has the rectangle {want}")
+        # Mirrored ("Duplicate") displays share one desktop rectangle, so every hit is the same
+        # surface: a window there shows on all of them. Take the first.
         return hits[0]
 
     def by_device(name: str) -> MonitorInfo | None:

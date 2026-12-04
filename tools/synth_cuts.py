@@ -204,7 +204,7 @@ def match(detections: list[int], trans: list[Transition], tol: int = 1, grad_lat
             if d in used:
                 continue
             late = tol if t.kind == "hard" else grad_late
-            if t.start - (tol if t.kind == "hard" else 0) <= d <= t.end + late:
+            if t.start <= d <= t.end + late:  # never early: no look-ahead means no early credit
                 used.add(d)
                 per[t.kind][0] += 1
                 break

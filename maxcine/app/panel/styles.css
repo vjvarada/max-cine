@@ -8,7 +8,7 @@
   --line: #34374c;        /* hairlines */
   --screen: #ecebe4;      /* primary text: warm white */
   --dim: #a3a6b9;         /* secondary text */
-  --faint: #6f7288;       /* tertiary text */
+  --faint: #8a8da3;       /* tertiary text: 5.4:1 on --room, 4.9:1 on --seat */
   --lamp: #f3b562;        /* the projector lamp: actions, the wall glow */
   --lamp-ink: #2a1c07;    /* text on lamp */
   --live: #6fd3c1;        /* live state */

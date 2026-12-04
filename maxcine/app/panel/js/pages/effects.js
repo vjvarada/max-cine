@@ -159,6 +159,7 @@ function render() {
     d.smoothing.set(l.smoothing_ms);
     d.root.classList.toggle("is-off", !l.enabled);
   }
+  dom.note.hidden = !unsupported;
   dom.note.replaceChildren(
     ...(unsupported
       ? [

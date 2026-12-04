@@ -496,9 +496,16 @@ class Handler(BaseHTTPRequestHandler):
     def _json(self, status: int, obj: Any) -> None:
         self._send(status, json.dumps(obj).encode("utf-8"), "application/json")
 
-    def _body(self) -> Any:
+    def _drain(self) -> bytes:
+        """Read the whole request body first, so an early error never leaves bytes on the socket.
+
+        (On Windows, closing a socket with unread input sends a reset, which can lose the reply.)
+        """
         n = int(self.headers.get("Content-Length") or 0)
-        raw = self.rfile.read(n) if n else b""
+        return self.rfile.read(n) if n > 0 else b""
+
+    @staticmethod
+    def _parse(raw: bytes) -> Any:
         if not raw:
             raise _invalid("body: Field required")
         try:
@@ -508,6 +515,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def _dispatch(self) -> None:
         path = unquote(urlsplit(self.path).path)
+        raw = b"" if path == "/api/events" else self._drain()
         try:
             if path.startswith("/api/"):
                 if path == "/api/events" and self.command == "GET":
@@ -517,7 +525,7 @@ class Handler(BaseHTTPRequestHandler):
                 if write and origin is not None and origin != f"http://{self.headers.get('Host')}":
                     raise ApiError(403, "forbidden_origin", f"origin {origin!r} is not the panel's")
                 body = (
-                    self._body()
+                    self._parse(raw)
                     if self.command in ("PUT", "PATCH")
                     or (self.command == "POST" and path in ("/api/mode", "/api/presets"))
                     else None

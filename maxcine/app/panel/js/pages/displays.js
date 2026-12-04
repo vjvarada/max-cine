@@ -56,9 +56,9 @@ function render() {
   const saved = savedRoles(list);
   const roles = pick || { tv: saved.tv, projector: saved.projector };
 
-  dom.notes.replaceChildren(
-    ...(pick ? [] : [saved.tvProblem, saved.projectorProblem].filter(Boolean).map((t) => note(`${t} Pick one below.`))),
-  );
+  const problems = pick ? [] : [saved.tvProblem, saved.projectorProblem].filter(Boolean);
+  dom.notes.hidden = problems.length === 0;
+  dom.notes.replaceChildren(...problems.map((t) => note(`${t} Pick one below.`)));
   renderMap(list, roles);
 
   if (!list.length) {

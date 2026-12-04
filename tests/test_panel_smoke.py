@@ -131,6 +131,63 @@ def test_dragging_a_tv_corner_patches_the_room_profile(browser, mock):
     assert not problems, problems
 
 
+def test_whole_tv_drag_moves_rigidly_and_snaps_to_the_centre_lines(browser, mock):
+    srv, url = mock()
+    page, problems = open_page(browser, url + "#/placement", WIDE)
+    r0 = dict(srv.api.profile["tv_rect"])  # cx 640 (on the centre line), cy 372 (12 px below it)
+    W, H = 1280, 720
+
+    # With Alt held there is no snapping: the TV keeps its height and only cx moves.
+    srv.api.log.clear()
+    page.keyboard.down("Alt")
+    drag(page, page.locator(".handle-move"), 60, 0)
+    page.keyboard.up("Alt")
+    assert wait_for(lambda: srv.api.profile["tv_rect"]["cx"] != r0["cx"]), "the move handle sent nothing"
+    page.wait_for_timeout(500)  # let the release value land
+    r1 = dict(srv.api.profile["tv_rect"])
+    patches = writes(srv, "PATCH", "/api/room-profile")
+    assert patches and all(set(b) == {"tv_rect"} for _, _, b in patches), "a rect-form TV moves as tv_rect"
+    assert r1["cx"] > r0["cx"] + 50 and r1["cy"] == r0["cy"]
+    assert (r1["width"], r1["height"], r1["rotation_deg"]) == (r0["width"], r0["height"], r0["rotation_deg"])
+    dx = r1["cx"] - r0["cx"]
+    for (x0, y0), (x1, y1) in zip(
+        [[x, y] for x, y in rect_quad(r0)], srv.api.profile["tv_quad"], strict=True
+    ):
+        assert x1 == pytest.approx(x0 + dx, abs=0.01) and y1 == pytest.approx(y0, abs=0.01)
+    assert float(page.input_value("#tv-cx")) == pytest.approx(r1["cx"], abs=0.05), "fields follow the canvas"
+
+    # Dragging the TV body back near the middle snaps the centre onto both centre lines.
+    tv = page.locator(".handle-tv")
+    (lx, ly), (rx, _) = center(tv.nth(0)), center(tv.nth(1))
+    start = (lx + (rx - lx) * 0.2, ly + 40)  # inside the TV, away from the move handle
+    target_dx = -(r1["cx"] - W / 2) * (rx - lx) / r1["width"] + 2
+    page.mouse.move(*start)
+    page.mouse.down()
+    page.mouse.move(start[0] + target_dx, start[1] - 3, steps=10)
+    page.wait_for_timeout(150)
+    count_lamp = """() => { const c = document.querySelector('.stage canvas');
+          const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+          let n = 0; for (let i = 0; i < d.length; i += 4)
+            if (d[i] > 230 && d[i + 1] > 165 && d[i + 1] < 200 && d[i + 2] < 120) n++;
+          return n; }"""
+    while_snapped = page.evaluate(count_lamp)
+    page.mouse.up()
+    r2 = wait_for(lambda: srv.api.profile["tv_rect"]["cy"] == H / 2 and dict(srv.api.profile["tv_rect"]))
+    assert r2, f"did not snap: {srv.api.profile['tv_rect']}"
+    assert r2["cx"] == W / 2 and r2["cy"] == H / 2
+    page.wait_for_timeout(300)
+    after_release = page.evaluate(count_lamp)  # same TV position, guides cleared
+    assert while_snapped - after_release > 300, (while_snapped, after_release)
+    page.close()
+    assert not problems, problems
+
+
+def rect_quad(r):
+    from tools.panel_mock_server import rect_to_quad
+
+    return rect_to_quad(r)
+
+
 def test_drag_is_throttled_and_the_release_value_is_sent(browser, mock):
     srv, url = mock()
     page, problems = open_page(browser, url + "#/placement", WIDE)

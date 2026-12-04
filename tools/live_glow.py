@@ -14,6 +14,7 @@ what is missing and exits 0.
 from __future__ import annotations
 
 import argparse
+import importlib
 import sys
 from pathlib import Path
 from typing import Any
@@ -27,11 +28,16 @@ NEEDS = "live_glow needs MC-1.5 (renderer core) and MC-1.6 (capture) merged; mis
 
 
 def _integration_imports() -> tuple[Any, Any, Any, Any]:
-    """The pinned names this tool runs on. Raises ImportError until both slices are merged."""
-    from maxcine.capture import CaptureConfig, open_capture
-    from maxcine.render.core import Renderer, upload_rgb
+    """The pinned names this tool runs on. Raises ImportError until both slices are merged.
 
-    return CaptureConfig, open_capture, Renderer, upload_rgb
+    Loaded by name so that the import order does not change when the modules appear.
+    """
+    capture = importlib.import_module("maxcine.capture")
+    core = importlib.import_module("maxcine.render.core")
+    try:
+        return capture.CaptureConfig, capture.open_capture, core.Renderer, core.upload_rgb
+    except AttributeError as err:  # the package exists but the slice that fills it is not merged
+        raise ImportError(str(err)) from err
 
 
 class FrameFeeder:

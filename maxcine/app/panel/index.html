@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#171823">
+  <title>Max Cine</title>
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="styles.css">
+  <link rel="modulepreload" href="js/api.js">
+  <link rel="modulepreload" href="js/wire.js">
+  <link rel="modulepreload" href="js/geometry.js">
+  <link rel="modulepreload" href="js/sender.js">
+  <link rel="modulepreload" href="js/store.js">
+  <link rel="modulepreload" href="js/ui.js">
+  <link rel="modulepreload" href="js/mode.js">
+  <link rel="modulepreload" href="js/shell.js">
+  <link rel="modulepreload" href="js/pages/status.js">
+  <link rel="modulepreload" href="js/pages/displays.js">
+  <link rel="modulepreload" href="js/pages/placement.js">
+  <link rel="modulepreload" href="js/pages/mask.js">
+  <link rel="modulepreload" href="js/pages/effects.js">
+  <link rel="modulepreload" href="js/pages/sync.js">
+  <link rel="modulepreload" href="js/pages/presets.js">
+  <script type="module" src="js/main.js"></script>
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+
+  <div class="app">
+    <aside class="sidebar">
+      <a class="brand" href="#/status" aria-label="Max Cine, status">
+        <svg class="brand-mark" viewBox="0 0 40 28" aria-hidden="true">
+          <defs>
+            <radialGradient id="brand-glow" cx="50%" cy="50%" r="60%">
+              <stop offset="0" stop-color="#f3b562" stop-opacity=".9"/>
+              <stop offset="1" stop-color="#f3b562" stop-opacity="0"/>
+            </radialGradient>
+          </defs>
+          <rect x="0" y="0" width="40" height="28" rx="6" fill="url(#brand-glow)"/>
+          <rect x="9" y="7" width="22" height="14" rx="2" fill="#0a0b11" stroke="#ecebe4" stroke-width="1.4"/>
+        </svg>
+        <span class="brand-name">Max Cine</span>
+      </a>
+
+      <nav class="nav" aria-label="Pages">
+        <ul>
+          <li><a href="#/status" data-page="status">
+            <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 14l4-5 3 3 4-6 3 4"/></svg>Status</a></li>
+          <li><a href="#/displays" data-page="displays">
+            <svg viewBox="0 0 20 20" aria-hidden="true"><rect x="2" y="4" width="10" height="7" rx="1"/><rect x="9" y="9" width="9" height="6" rx="1"/></svg>Displays</a></li>
+          <li><a href="#/placement" data-page="placement">
+            <svg viewBox="0 0 20 20" aria-hidden="true"><rect x="2" y="3" width="16" height="14" rx="1"/><rect x="6" y="7" width="8" height="5"/></svg>Placement</a></li>
+          <li><a href="#/mask" data-page="mask">
+            <svg viewBox="0 0 20 20" aria-hidden="true"><rect x="5" y="6" width="10" height="8" rx="1"/><rect x="2.5" y="3.5" width="15" height="13" rx="3" stroke-dasharray="2 2"/></svg>Mask</a></li>
+          <li><a href="#/effects" data-page="effects">
+            <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="3"/><path d="M10 2v3M10 15v3M2 10h3M15 10h3M4.3 4.3l2.1 2.1M13.6 13.6l2.1 2.1M4.3 15.7l2.1-2.1M13.6 6.4l2.1-2.1"/></svg>Effects</a></li>
+          <li><a href="#/sync" data-page="sync">
+            <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="7.5"/><path d="M10 5.5V10l3 2"/></svg>Sync</a></li>
+          <li><a href="#/presets" data-page="presets">
+            <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 3h10v14l-5-3.5L5 17z"/></svg>Presets</a></li>
+        </ul>
+      </nav>
+
+      <p class="connection" id="connection" role="status">
+        <span class="connection-dot" aria-hidden="true"></span><span class="connection-text">Connecting</span>
+      </p>
+    </aside>
+
+    <header class="topbar">
+      <div class="strip" id="strip" aria-label="Now">
+        <span class="mode-pill" id="strip-mode" data-mode="idle"><span class="mode-dot" aria-hidden="true"></span><span class="mode-label">Idle</span></span>
+        <span class="strip-fps" id="strip-fps"><b>0</b> fps</span>
+        <span class="strip-np" id="strip-np" hidden>
+          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5 3.5v9l7-4.5z"/></svg>
+          <span class="strip-np-text"></span>
+        </span>
+      </div>
+      <div class="mode-control" role="group" aria-label="Projector mode">
+        <button type="button" class="btn btn-hero" id="btn-live" data-action="live">Start live</button>
+        <button type="button" class="btn btn-quiet" id="btn-calibrate" aria-pressed="false">Calibrate</button>
+      </div>
+      <p class="mode-note" id="mode-note" role="status" hidden></p>
+    </header>
+
+    <main class="main" id="main" tabindex="-1">
+      <div class="offline" id="offline" hidden>
+        <h2>Can't reach the Max Cine service</h2>
+        <p>Start it on this computer with <kbd>uv run python -m maxcine.app</kbd>. This page reconnects by itself.</p>
+      </div>
+
+      <section class="page" id="page-status" data-page="status" aria-labelledby="h-status" hidden>
+        <header class="page-head">
+          <h1 id="h-status" tabindex="-1">Status</h1>
+          <p class="lede">What's playing, and how smoothly the wall keeps up.</p>
+        </header>
+        <div class="page-body"></div>
+      </section>
+
+      <section class="page" id="page-displays" data-page="displays" aria-labelledby="h-displays" hidden>
+        <header class="page-head">
+          <h1 id="h-displays" tabindex="-1">Displays</h1>
+          <p class="lede">Tell Max Cine which screen is the TV and which is the projector.</p>
+        </header>
+        <div class="page-body"></div>
+      </section>
+
+      <section class="page" id="page-placement" data-page="placement" aria-labelledby="h-placement" hidden>
+        <header class="page-head">
+          <h1 id="h-placement" tabindex="-1">Placement</h1>
+          <p class="lede">Line the projector's picture up with the TV and the wall. Changes show on the wall as you drag.</p>
+        </header>
+        <div class="page-body"></div>
+      </section>
+
+      <section class="page" id="page-mask" data-page="mask" aria-labelledby="h-mask" hidden>
+        <header class="page-head">
+          <h1 id="h-mask" tabindex="-1">Mask</h1>
+          <p class="lede">Keep the projector's light off the TV itself, with a soft edge around it.</p>
+        </header>
+        <div class="page-body"></div>
+      </section>
+
+      <section class="page" id="page-effects" data-page="effects" aria-labelledby="h-effects" hidden>
+        <header class="page-head">
+          <h1 id="h-effects" tabindex="-1">Effects</h1>
+          <p class="lede">Choose how the wall responds to the picture.</p>
+        </header>
+        <div class="page-body"></div>
+      </section>
+
+      <section class="page" id="page-sync" data-page="sync" aria-labelledby="h-sync" hidden>
+        <header class="page-head">
+          <h1 id="h-sync" tabindex="-1">Sync</h1>
+          <p class="lede">Hold the wall back until it matches the TV's own delay.</p>
+        </header>
+        <div class="page-body"></div>
+      </section>
+
+      <section class="page" id="page-presets" data-page="presets" aria-labelledby="h-presets" hidden>
+        <header class="page-head">
+          <h1 id="h-presets" tabindex="-1">Presets</h1>
+          <p class="lede">Save a look you like and bring it back in one click.</p>
+        </header>
+        <div class="page-body"></div>
+      </section>
+    </main>
+  </div>
+
+  <div class="toasts" id="toasts" aria-live="polite"></div>
+</body>
+</html>

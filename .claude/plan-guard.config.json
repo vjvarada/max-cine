@@ -18,12 +18,12 @@
     "dated window (ALLOW-UNTIL YYYY-MM-DD <grant> — reason). A gate with NO grant field is",
     "sealed: force-push, history rewrite, destructive data and infrastructure acts, publish.",
     "Commit or push on a protected branch and writing the grant file are sealed in code.",
-    "Grantable ids: deploy, secrets, env-write, deploy-write, enforcement-flip, merge, guard-write."
+    "Grantable ids: deploy, secrets, env-write, deploy-write, enforcement-flip, guard-write.",
+    "",
+    "Max Cine owner decision (vjvarada, 2026-12-04, MC-1.1): agents may push to main and merge PRs.",
+    "So protectedBranches is empty and the merge gate is removed. Every other gate stays."
   ],
-  "protectedBranches": [
-    "main",
-    "master"
-  ],
+  "protectedBranches": [],
   "commandGates": [
     {
       "id": "force-push",
@@ -89,12 +89,6 @@
       "id": "gpu-system",
       "pattern": "\\bnvidia-smi\\b[^\\n]*\\s(-pl|-r|--gpu-reset|-ac|-lgc|-pm)\\b|\\bbcdedit\\b|\\bpnputil\\b[^\\n]*\\s/delete-driver\\b|\\bDisplaySwitch\\b",
       "why": "Changing GPU power or clocks, boot settings, drivers or the display topology is the member's act, not an agent's."
-    },
-    {
-      "id": "merge",
-      "pattern": "\\bgh\\s+pr\\s+merge\\b",
-      "why": "Merging lands code on the default branch. The owner opens this gate with a merge grant, or merges the PR by hand.",
-      "grant": "merge"
     }
   ],
   "pathGates": [

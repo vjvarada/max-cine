@@ -10,6 +10,11 @@ fine lattice has become the coarse one, so frac wraps to 0 with no visible chang
 zoom). Line widths and dot radii are in lattice units too, so coverage, and with it luminance,
 stays close to constant as the lattice zooms.
 
+Anti-aliasing is the exact coverage of a 1 px box filter across the line, which sums to the same
+energy at every sub-pixel phase, so a moving line neither crawls nor flickers. Lines thinner than
+MIN_LINE_WIDTH (and dots smaller than MIN_DOT_RADIUS) are drawn at that size with their alpha cut
+by the width (area) ratio, which keeps their energy.
+
 `offset` is wrapped by whole coarse-lattice steps measured in lattice space, which leaves both
 lattices exactly where they were, so a long pan never loses float precision and never pops.
 """
@@ -70,15 +75,27 @@ class GridParams:
     dots: bool
     edges: np.ndarray  # (4, 4) TvFrame.edges()
     fade_px: float
+    border_px: float  # fade-out width at the render-target border, so lines never pop out of frame
     color: tuple[float, float, float]
     intensity: float
 
 
-def _lattice(q: np.ndarray, period: float, half_width: float, aa: float, dots: bool) -> np.ndarray:
-    d = np.abs(q - period * np.floor(q / period + 0.5))
+MIN_LINE_WIDTH = 1.0  # px: thinner lines are drawn this wide with their alpha cut to match
+MIN_DOT_RADIUS = 1.0  # px
+
+
+def _lattice(q: np.ndarray, period: float, size_q: float, scale: float, dots: bool) -> np.ndarray:
+    """Coverage of one lattice. `size_q` is the half line width or the dot radius in lattice units;
+    `scale` converts lattice units to px."""
+    d = np.abs(q - period * np.floor(q / period + 0.5)) * scale  # px to the nearest line or dot
+    size = size_q * scale
     if dots:
-        return 1.0 - smoothstep(half_width - aa, half_width + aa, np.hypot(d[..., 0], d[..., 1]))
-    c = 1.0 - smoothstep(half_width - aa, half_width + aa, d)
+        r = max(size, MIN_DOT_RADIUS)
+        gain = (size / r) ** 2
+        return np.clip(r + 0.5 - np.hypot(d[..., 0], d[..., 1]), 0.0, 1.0) * gain
+    h = max(size, 0.5 * MIN_LINE_WIDTH)
+    gain = size / h
+    c = np.clip(np.minimum(d + h, 0.5) - np.maximum(d - h, -0.5), 0.0, 1.0) * gain
     return np.maximum(c[..., 0], c[..., 1])
 
 
@@ -90,14 +107,15 @@ def grid_alpha(params: GridParams) -> np.ndarray:
     e = params.edges  # same signed distance as TvFrame.outside_distance
     dist = ((p[..., None, 0] - e[:, 0]) * e[:, 2] + (p[..., None, 1] - e[:, 1]) * e[:, 3]).max(axis=-1)
     fade = smoothstep(0.0, max(params.fade_px, 1e-3), dist)
+    border = np.minimum(np.minimum(p[..., 0], w - p[..., 0]), np.minimum(p[..., 1], h - p[..., 1]))
+    fade = fade * smoothstep(0.0, max(params.border_px, 1e-3), border)
     s = 2.0**params.frac
     r = p - np.asarray(params.centre) - np.asarray(params.offset)
     ca, sa = math.cos(params.angle), math.sin(params.angle)
     q = np.stack([ca * r[..., 0] + sa * r[..., 1], -sa * r[..., 0] + ca * r[..., 1]], axis=-1) / s
-    aa = 0.5 / s
-    hw = params.width if params.dots else 0.5 * params.width
-    a = params.frac * _lattice(q, 0.5 * params.period, 0.5 * hw, aa, params.dots)
-    a = a + (1.0 - params.frac) * _lattice(q, params.period, hw, aa, params.dots)
+    size = params.width if params.dots else 0.5 * params.width  # dot radius or half line width
+    a = params.frac * _lattice(q, 0.5 * params.period, 0.5 * size, s, params.dots)
+    a = a + (1.0 - params.frac) * _lattice(q, params.period, size, s, params.dots)
     return (a * fade * params.intensity).astype(np.float32)
 
 

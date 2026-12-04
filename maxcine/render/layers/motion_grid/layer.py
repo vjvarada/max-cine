@@ -22,7 +22,7 @@ import numpy as np
 from maxcine.render.particles import CameraFlow, TvFrame
 
 from .config import MotionGridConfig
-from .grid import GridMotion, GridParams, grid_rgba
+from .grid import MIN_DOT_RADIUS, MIN_LINE_WIDTH, GridMotion, GridParams, grid_rgba
 
 MAX_DT = 0.1  # a stall longer than this is treated as one 100 ms step, so nothing jumps
 
@@ -47,16 +47,24 @@ uniform float u_width;
 uniform int u_dots;
 uniform vec4 u_edges[4];
 uniform float u_fade_px;
+uniform float u_border_px;
 uniform vec3 u_color;
 uniform float u_intensity;
 out vec4 f_color;
+const float MIN_LINE_WIDTH = @MIN_LINE_WIDTH@;
+const float MIN_DOT_RADIUS = @MIN_DOT_RADIUS@;
 
-float lattice(vec2 q, float period, float half_width, float aa) {
-    vec2 d = abs(q - period * floor(q / period + 0.5));
+// Exact 1 px box-filter coverage across a line (phase invariant); see grid._lattice.
+float lattice(vec2 q, float period, float size_q, float scale) {
+    vec2 d = abs(q - period * floor(q / period + 0.5)) * scale;
+    float size = size_q * scale;
     if (u_dots == 1) {
-        return 1.0 - smoothstep(half_width - aa, half_width + aa, length(d));
+        float r = max(size, MIN_DOT_RADIUS);
+        float gain = (size / r) * (size / r);
+        return clamp(r + 0.5 - length(d), 0.0, 1.0) * gain;
     }
-    vec2 c = 1.0 - smoothstep(vec2(half_width - aa), vec2(half_width + aa), d);
+    float h = max(size, 0.5 * MIN_LINE_WIDTH);
+    vec2 c = clamp(min(d + h, vec2(0.5)) - max(d - h, vec2(-0.5)), 0.0, 1.0) * (size / h);
     return max(c.x, c.y);
 }
 
@@ -67,6 +75,8 @@ void main() {
         dist = max(dist, dot(p - u_edges[i].xy, u_edges[i].zw));
     }
     float fade = smoothstep(0.0, u_fade_px, dist);
+    float border = min(min(p.x, u_size.x - p.x), min(p.y, u_size.y - p.y));
+    fade *= smoothstep(0.0, u_border_px, border);
     if (fade <= 0.0 || u_intensity <= 0.0) {
         f_color = vec4(0.0);
         return;
@@ -76,14 +86,15 @@ void main() {
     float ca = cos(u_angle);
     float sa = sin(u_angle);
     vec2 q = vec2(ca * r.x + sa * r.y, -sa * r.x + ca * r.y) / s;
-    float aa = 0.5 / s;
-    float hw = (u_dots == 1) ? u_width : 0.5 * u_width;
-    float a = u_frac * lattice(q, 0.5 * u_period, 0.5 * hw, aa)
-            + (1.0 - u_frac) * lattice(q, u_period, hw, aa);
+    float size = (u_dots == 1) ? u_width : 0.5 * u_width;
+    float a = u_frac * lattice(q, 0.5 * u_period, 0.5 * size, s)
+            + (1.0 - u_frac) * lattice(q, u_period, size, s);
     a *= fade * u_intensity;
     f_color = vec4(u_color * a, a);
 }
-"""
+""".replace("@MIN_LINE_WIDTH@", repr(float(MIN_LINE_WIDTH))).replace(
+    "@MIN_DOT_RADIUS@", repr(float(MIN_DOT_RADIUS))
+)
 
 
 class MotionGridLayer:
@@ -164,6 +175,7 @@ class MotionGridLayer:
             dots=cfg.style == "dots",
             edges=tv.edges(),
             fade_px=max(cfg.edge_fade * tv.width, 1e-3),
+            border_px=max(cfg.border_fade * self.size[1], 1e-3),
             color=cfg.color,
             intensity=float(np.clip(self.intensity, 0.0, 1.0)) if on else 0.0,
         )
@@ -189,6 +201,7 @@ class MotionGridLayer:
             prog["u_dots"].value = int(prm.dots)
             prog["u_edges"].write(prm.edges.astype("f4").tobytes())
             prog["u_fade_px"].value = prm.fade_px
+            prog["u_border_px"].value = prm.border_px
             prog["u_color"].value = prm.color
             prog["u_intensity"].value = prm.intensity
             ctx.disable(moderngl.BLEND)

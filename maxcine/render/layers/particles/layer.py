@@ -28,6 +28,7 @@ from .config import ParticlesConfig
 
 MAX_DT = 0.1
 NEAR_ALPHA = (0.45, 1.0)  # alpha multiplier far..near
+MIN_RADIUS = 1.5  # px: smaller specks draw this big, dimmed to keep their energy (no twinkle)
 
 
 class ParticlesLayer:
@@ -104,6 +105,7 @@ class ParticlesLayer:
             boundary="kill",
             margin=r_max + 2.0,
             softness=cfg.softness,
+            min_radius=MIN_RADIUS,
             seed=self.seed,
         )
 

@@ -18,6 +18,7 @@ class MotionGridConfig:
     line_width_px: float = 1.5  # line width at rest, px at 1080 lines (scaled with the target height)
     dot_radius_px: float = 2.5  # dot radius at rest, px at 1080 lines
     edge_fade: float = 0.15  # fade-in distance outside the TV edge, as a fraction of the TV width
+    border_fade: float = 0.1  # fade-out distance inside the target's border, fraction of its height
     color: tuple[float, float, float] = (0.85, 0.9, 1.0)
     response_s: float = 0.12  # easing time constant of the camera motion, s
     min_confidence: float = 0.3  # below this the motion eases to zero

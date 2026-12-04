@@ -96,6 +96,35 @@ const smoothing = (dflt) => ({
 
 export const LAYERS = [
   {
+    key: "mirror",
+    title: "Mirror (copy the TV)",
+    desc: "The TV picture copied straight onto the wall, scaled to fill it, with the TV area masked. No processing.",
+    controls: [
+      { key: "enabled", kind: "switch", default: false },
+      intensity(1.0),
+      {
+        key: "fit",
+        kind: "choice",
+        label: "Fit",
+        options: [
+          ["fill", "Fill (keep shape)"],
+          ["stretch", "Stretch"],
+        ],
+        default: "fill",
+      },
+      {
+        key: "blur",
+        kind: "number",
+        label: "Blur",
+        min: 0,
+        max: 1,
+        step: 0.05,
+        default: 0.3,
+        hint: "0 is a sharp copy; higher is softer.",
+      },
+    ],
+  },
+  {
     key: "glow",
     title: "Glow",
     desc: "Soft light that spills from the TV onto the wall, in the picture's colours.",

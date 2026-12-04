@@ -143,6 +143,7 @@ def test_live_glow_call_sequence_with_fakes(monkeypatch, capsys):
     assert FakeRenderer.log == [
         ("Renderer", "PROJ", {"width": 1280, "height": 720}, None, False),
         ("intensity", 0.5),  # config/standin.json
+        ("add_layer", "mirror"),
         ("add_layer", "glow"),
         ("add_layer", "edge_extend"),
         ("set_stats_overlay", True),

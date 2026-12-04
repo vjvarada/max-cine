@@ -336,3 +336,61 @@ def test_config_schema_accepts_audio_output_endpoint():
     cfg["audio"] = {"output": {"endpoint_name_contains": 5}}
     with pytest.raises(jsonschema.ValidationError):
         jsonschema.validate(cfg, schema)
+
+
+class _FakeStream:
+    def stop_stream(self):
+        pass
+
+    def close(self):
+        pass
+
+
+class _FakePyAudio:
+    """Stands in for pyaudiowpatch.PyAudio: one stereo loopback endpoint, opens fail on demand."""
+
+    fail_open = False
+    opens = 0
+
+    def get_default_wasapi_loopback(self):
+        return {"index": 7}
+
+    def get_loopback_device_info_generator(self):
+        yield {"index": 7, "name": "LG TV [Loopback]", "maxInputChannels": 2, "defaultSampleRate": 48000}
+
+    def open(self, **kw):
+        if _FakePyAudio.fail_open:
+            raise OSError("endpoint busy")
+        _FakePyAudio.opens += 1
+        return _FakeStream()
+
+    def terminate(self):
+        pass
+
+
+def test_recheck_retries_after_a_failed_reopen(monkeypatch):
+    import sys
+    import types
+
+    fake = types.ModuleType("pyaudiowpatch")
+    fake.PyAudio = _FakePyAudio
+    fake.paFloat32 = 1
+    fake.paContinue = 0
+    monkeypatch.setitem(sys.modules, "pyaudiowpatch", fake)
+    from maxcine.audio.capture import LoopbackCapture
+
+    _FakePyAudio.fail_open, _FakePyAudio.opens = False, 0
+    cap = LoopbackCapture()
+    cap._open()
+    assert cap._stream is not None
+    # The device's format changes and the reopen fails (e.g. the TV was switched off mid-swap).
+    cap._dev = dict(cap._dev, channels=6)
+    _FakePyAudio.fail_open = True
+    with pytest.raises(OSError):
+        cap._recheck()
+    assert cap._stream is None
+    # The endpoint is back with the same facts: the next recheck must reopen, not give up.
+    _FakePyAudio.fail_open = False
+    cap._recheck()
+    assert cap._stream is not None
+    assert cap.reopens == 1

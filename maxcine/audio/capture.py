@@ -165,7 +165,8 @@ class LoopbackCapture:
         finally:
             fresh.terminate()
         keys = ("index", "name", "channels", "sample_rate", "channel_mask")
-        if all(new[k] == self._dev[k] for k in keys):
+        # A dead stream (a failed reopen, e.g. the TV was switched off mid-swap) retries every recheck.
+        if self._stream is not None and all(new[k] == self._dev[k] for k in keys):
             return
         log.info(
             "audio endpoint changed to %s (%d Hz, %d ch); reopening",
@@ -195,7 +196,10 @@ class LoopbackCapture:
                 ch = self._dev["channels"]
                 pcm = np.frombuffer(raw, dtype=np.float32)
                 pcm = pcm[: len(pcm) // ch * ch].reshape(-1, ch)
-                self.analyzer.feed(pcm)
+                try:
+                    self.analyzer.feed(pcm)
+                except Exception:  # one bad buffer must not end the worker thread
+                    log.exception("audio analysis failed on a buffer; skipping it")
             if time.monotonic() - last_check >= _RECHECK_S:
                 last_check = time.monotonic()
                 try:

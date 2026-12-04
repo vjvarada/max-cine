@@ -26,6 +26,7 @@ stable id ("rain", "embers", ...) to its layer class, constructible with no argu
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 
 RGB = tuple[float, float, float]
@@ -53,16 +54,26 @@ class EnvParams:
     seed: int = 0
 
     def clamped(self) -> EnvParams:
-        """A copy with every value in range."""
+        """A copy with every value in range. Non-finite values (NaN, inf) fall back to the defaults."""
+        default = EnvParams()
 
-        def unit(v: float) -> float:
-            return min(1.0, max(0.0, float(v)))
+        def finite(v: float, fallback: float) -> float:
+            v = float(v)
+            return v if math.isfinite(v) else fallback
 
+        def unit(v: float, fallback: float) -> float:
+            return min(1.0, max(0.0, finite(v, fallback)))
+
+        palette = tuple(
+            tuple(unit(c, d) for c, d in zip(rgb, default.palette[0], strict=False))
+            for rgb in self.palette
+            if len(rgb) == 3
+        )
         return EnvParams(
-            density=unit(self.density),
-            intensity=unit(self.intensity),
-            palette=tuple(tuple(unit(c) for c in rgb) for rgb in self.palette) or ((0.85, 0.88, 0.92),),
-            wind=(float(self.wind[0]), float(self.wind[1])),
-            camera_coupling=unit(self.camera_coupling),
-            seed=int(self.seed),
+            density=unit(self.density, default.density),
+            intensity=unit(self.intensity, default.intensity),
+            palette=palette or default.palette,
+            wind=(finite(self.wind[0], 0.0), finite(self.wind[1], 0.0)),
+            camera_coupling=unit(self.camera_coupling, default.camera_coupling),
+            seed=int(finite(self.seed, 0.0)),
         )

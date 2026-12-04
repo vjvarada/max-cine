@@ -6,8 +6,12 @@ readme = "README.md"
 license = { text = "Proprietary" }
 requires-python = ">=3.12,<3.13"
 dependencies = [
+    "glfw>=2.7",
     "jsonschema>=4.21",
+    "moderngl>=5.10",
+    "numpy>=1.26",
     "pyyaml>=6.0",
+    "spoutgl>=0.1 ; sys_platform == 'win32'",
     "winrt-runtime>=3.0 ; sys_platform == 'win32'",
     "winrt-windows-foundation>=3.0 ; sys_platform == 'win32'",
     "winrt-windows-foundation-collections>=3.0 ; sys_platform == 'win32'",

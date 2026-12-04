@@ -30,9 +30,13 @@ Parent: [root AGENTS.md](../../AGENTS.md). Plan: [docs/project-plan.md](../../do
 
 ## Run
 
-`uv run python -m maxcine.app --mock` serves on the mock backend.
+- `uv run maxcine run [--config F] [--profile F] [--no-window] [--no-tray]`: the service, live mode, the Edge `--app` panel window (own browser profile under the state home, so quit can close it) and the tray (Open panel, Start/Stop live, Calibrate, Quit). `uv run maxcine panel` opens the window only.
+- `uv run python -m maxcine.app --mock` serves on the mock backend.
 
 ## Status
 
-MC-6.1 built: store, server, mock and live backends. `LiveBackend` is written against the pinned
-renderer, capture and layer contracts and is untested until MC-1.5, 1.6, 1.8 and 1.9 merge.
+MC-6.1 built the store, server and backends. MC-6.3 rewired `LiveBackend` onto the real pipeline
+(`pipeline.WallLight` is the one wiring, shared with `tools/live_glow.py`) and added `cli.py` and the
+tray. Live proven on the stand-in: 60 fps, room-profile PATCH moves the cut-out, calibrate shows the
+placement overlay. Calibrate edits are not yet saved back to the store (the editor has no path); the
+panel's PATCH is the way to persist. No auto-start and no installer (MC-6.5).

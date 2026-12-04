@@ -1,0 +1,15 @@
+{
+  "$schema": "../schemas/config.schema.json",
+  "display_roles": {
+    "tv": { "edid_name": "Smart TV" },
+    "projector": { "edid_name": "SGD SX8" }
+  },
+  "delay_frames": 0,
+  "intensity": 0.7,
+  "audio": { "output": { "endpoint_name_contains": "Smart TV" } },
+  "safety": {
+    "max_flashes_per_second": 3,
+    "min_flash_interval_ms": 334,
+    "damp_on_tv_flash": true
+  }
+}

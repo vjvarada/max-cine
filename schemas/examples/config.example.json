@@ -1,0 +1,13 @@
+{
+  "display_roles": {
+    "tv": { "edid_name": "LG TV SSCR2" },
+    "projector": { "device_name": "\\\\.\\DISPLAY2", "connector": "HDMI" }
+  },
+  "delay_frames": 3,
+  "intensity": 0.6,
+  "safety": {
+    "max_flashes_per_second": 3,
+    "min_flash_interval_ms": 334,
+    "damp_on_tv_flash": true
+  }
+}

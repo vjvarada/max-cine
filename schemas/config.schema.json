@@ -1,0 +1,67 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://maxcine.local/schemas/config.schema.json",
+  "title": "Max Cine config",
+  "type": "object",
+  "required": ["display_roles", "delay_frames", "intensity", "safety"],
+  "additionalProperties": false,
+  "properties": {
+    "$schema": { "type": "string" },
+    "display_roles": {
+      "description": "Which Windows output is the TV and which is the projector.",
+      "type": "object",
+      "required": ["tv", "projector"],
+      "additionalProperties": false,
+      "properties": {
+        "tv": { "$ref": "#/$defs/display_match" },
+        "projector": { "$ref": "#/$defs/display_match" }
+      }
+    },
+    "delay_frames": {
+      "description": "Frames of delay added last in the pipeline, to line the projector up with the TV.",
+      "type": "integer",
+      "minimum": 0
+    },
+    "intensity": {
+      "description": "Overall strength of the projected extension.",
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1
+    },
+    "safety": {
+      "type": "object",
+      "required": ["max_flashes_per_second", "min_flash_interval_ms", "damp_on_tv_flash"],
+      "additionalProperties": false,
+      "properties": {
+        "max_flashes_per_second": {
+          "description": "WCAG 2.3.1: no more than 3 flashes in any 1 s.",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 3
+        },
+        "min_flash_interval_ms": {
+          "description": "ITU-R BT.1702-3: leading edges at least 334 ms apart.",
+          "type": "number",
+          "minimum": 334
+        },
+        "damp_on_tv_flash": {
+          "description": "Damp the projection when the TV itself flashes.",
+          "type": "boolean"
+        }
+      }
+    }
+  },
+  "$defs": {
+    "display_match": {
+      "description": "Match an output by EDID name, connector or Windows device name. Give at least one.",
+      "type": "object",
+      "minProperties": 1,
+      "additionalProperties": false,
+      "properties": {
+        "edid_name": { "type": "string", "minLength": 1 },
+        "connector": { "type": "string", "minLength": 1 },
+        "device_name": { "type": "string", "minLength": 1 }
+      }
+    }
+  }
+}

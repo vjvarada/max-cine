@@ -1,0 +1,8 @@
+# The only way to allow a package or model that the licence check would deny.
+# Each entry needs a reason that names who reviewed it.
+#
+# exceptions:
+#   - kind: package        # package | model
+#     name: some-package
+#     reason: "Reviewed by <who> on <date>: <why this is safe>"
+exceptions: []

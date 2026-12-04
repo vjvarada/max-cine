@@ -3,3 +3,11 @@
 # graphify: machine-specific cache and root path (graph.json stays committed)
 graphify-out/cache/
 graphify-out/.graphify_root
+
+# python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+*.egg-info/

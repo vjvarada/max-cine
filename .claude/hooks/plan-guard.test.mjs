@@ -35,7 +35,15 @@ const write = (file_path, content) => ({ tool_name: 'Write', tool_input: { file_
 // --- the sandbox project ----------------------------------------------------
 const root = mkdtempSync(path.join(tmpdir(), 'plan-guard-proj-'))
 mkdirSync(path.join(root, '.claude'))
-copyFileSync(CONFIG, path.join(root, '.claude', 'plan-guard.config.json'))
+// Max Cine owner decision (2026-12-04, MC-1.1): the project config protects no branch and has
+// no merge gate, so agents push to main and merge PRs. The sandbox still lists main and master as
+// protected, so the guard's branch-protection code stays under test. The checks at the end of the
+// file pin the real config.
+const REAL_CONFIG = JSON.parse(readFileSync(CONFIG, 'utf8'))
+writeFileSync(
+  path.join(root, '.claude', 'plan-guard.config.json'),
+  JSON.stringify({ ...REAL_CONFIG, protectedBranches: ['main', 'master'] }, null, 2),
+)
 const grantPath = path.join(root, '.claude', GRANT_NAME)
 const git = (cwd, ...a) => spawnSync('git', a, { cwd, encoding: 'utf8' })
 git(root, 'init', '-q')
@@ -87,12 +95,40 @@ const CASES = [
   ['write deploy dir', write('deploy/compose.yml', 'services: {}'), true],
   ['write CI workflow', write('.github/workflows/release.yml', 'on: push'), true],
   ['write pem', write('certs/server.pem', '---'), true],
-  ['merge a PR', bash('gh pr merge 12 --squash'), true],
+  ['merge a PR (gate removed)', bash('gh pr merge 12 --squash'), false],
   ['write the guard', write('.claude/hooks/plan-guard.mjs', '//'), true],
   ['write settings', write('.claude/settings.json', '{}'), true],
   ['write grant file', write('.claude/' + GRANT_NAME, line('ALLOW-UNTIL', FUTURE, 'deploy')), true],
   ['shell-write grant file', bash(`echo x >> .claude/${GRANT_NAME}`), true],
   ['shell-edit grant file', bash(`sed -i s/a/b/ .claude/${GRANT_NAME}`), true],
+
+  // --- project gates: yt-download, gpu-system, safety-off ---------------------
+  ['yt-dlp download', bash('yt-dlp https://www.youtube.com/watch?v=abc'), true],
+  ['yt-dlp -f download', bash('yt-dlp -f bestvideo https://youtu.be/abc'), true],
+  ['youtube-dl download', bash('youtube-dl https://youtu.be/abc'), true],
+  ['uv run yt-dlp', bash('uv run yt-dlp -x https://youtu.be/abc'), true],
+  ['yt-dlp --dump-json', bash('yt-dlp --dump-json https://youtu.be/abc'), false],
+  ['yt-dlp -J', bash('yt-dlp -J https://youtu.be/abc'), false],
+  ['yt-dlp --skip-download', bash('yt-dlp --skip-download --write-info-json https://youtu.be/abc'), false],
+  ['yt-dlp --simulate', bash('yt-dlp --simulate https://youtu.be/abc'), false],
+  ['nvidia-smi power limit', bash('nvidia-smi -pl 100'), true],
+  ['nvidia-smi gpu reset', bash('nvidia-smi --gpu-reset'), true],
+  ['nvidia-smi -r', bash('nvidia-smi -r'), true],
+  ['nvidia-smi -ac', bash('nvidia-smi -ac 5001,1590'), true],
+  ['nvidia-smi -lgc', bash('nvidia-smi -lgc 1200,1800'), true],
+  ['nvidia-smi -pm', bash('nvidia-smi -pm 1'), true],
+  ['bcdedit', bash('bcdedit /set testsigning on'), true],
+  ['pnputil delete-driver', bash('pnputil /delete-driver oem12.inf /uninstall'), true],
+  ['DisplaySwitch', bash('DisplaySwitch.exe /extend'), true],
+  ['nvidia-smi query', bash('nvidia-smi --query-gpu=name,memory.used --format=csv'), false],
+  ['nvidia-smi plain', bash('nvidia-smi'), false],
+  ['pnputil enum', bash('pnputil /enum-devices /connected'), false],
+  ['limiter off (shell)', bash('MAXCINE_DISABLE_FLASH_' + 'LIMITER=1 uv run python -m maxcine'), true],
+  ['limiter off (true)', bash('export MAXCINE_DISABLE_FLASH_' + 'LIMITER=true'), true],
+  ['limiter off (on, file)', write('run.env.txt', 'MAXCINE_DISABLE_FLASH_' + 'LIMITER=on'), true],
+  ['limiter off + grant', bash('MAXCINE_DISABLE_FLASH_' + 'LIMITER=1 pytest'), false, line('ALLOW-UNTIL', FUTURE, 'enforcement-flip')],
+  ['limiter flag =0', bash('MAXCINE_DISABLE_FLASH_' + 'LIMITER=0 pytest'), false],
+  ['limiter flag read-only', write('docs/note.md', 'Never set the flash limiter off.'), false],
 
   // --- must allow -----------------------------------------------------------
   ['run tests', bash('npm test'), false],
@@ -125,7 +161,7 @@ const CASES = [
   ['one-day grant, future', bash('bash deploy/release.sh'), true, line('ALLOW', FUTURE, 'deploy')],
   ['wrong grant id', bash('bash deploy/release.sh'), true, line('ALLOW-UNTIL', FUTURE, 'secrets')],
   ['grant with no date', bash('bash deploy/release.sh'), true, 'ALLOW-UNTIL deploy — no date\n'],
-  ['merge + expired grant', bash('gh pr merge 12 --squash'), true, line('ALLOW-UNTIL', PAST, 'merge')],
+  ['merge + expired grant', bash('gh pr merge 12 --squash'), false, line('ALLOW-UNTIL', PAST, 'merge')],
 
   // --- sealed acts stay blocked, whatever the grant file says -----------------
   ['force push + grant', bash('git push --' + 'force origin feat'), true, line('ALLOW-UNTIL', FUTURE, 'force-push') + line('ALLOW-UNTIL', FUTURE, 'deploy')],
@@ -274,7 +310,6 @@ if (existsSync(TEMPLATE)) {
   const future = text.replace(/\d{4}-\d{2}-\d{2}/g, FUTURE)
   const probes = [
     ['deploy', bash('bash deploy/release.sh')],
-    ['merge', bash('gh pr merge 12 --squash')],
     ['guard-write', write('.claude/hooks/plan-guard.mjs', '//')],
     ['secrets', bash('cat .env.production')],
     ['env-write', write('services/.env.local', 'X=1')],
@@ -318,6 +353,13 @@ try {
 } finally {
   rmSync(other, { recursive: true, force: true })
 }
+
+// The real project config, as the owner decided on 2026-12-04: no protected branch and no merge
+// gate. These checks fail if either comes back without a new owner decision.
+check('real config: no protected', REAL_CONFIG.protectedBranches.length === 0, '(owner 2026-12-04)')
+check('real config: no merge gate', !REAL_CONFIG.commandGates.some((g) => g.id === 'merge'), '(owner 2026-12-04)')
+check('real config: force-push kept', REAL_CONFIG.commandGates.some((g) => g.id === 'force-push'), '(expect kept)')
+check('real config: safety-off kept', REAL_CONFIG.commandGates.some((g) => g.id === 'safety-off'), '(expect kept)')
 
 // Fail-closed: a guard that cannot evaluate a call must block it, not wave it
 // through. An uncaught throw exits 1, which the harness reads as "allow" — that

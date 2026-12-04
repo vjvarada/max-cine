@@ -1,0 +1,102 @@
+# Registry of model weights and their licences. Kept by hand.
+# Source: docs/research/2026-12-prior-art.md sections 6 and 7.
+# status: candidate | adopted | rejected   (rejected entries are skipped by the check)
+# needs_review: true marks a custom licence that a person must read before adoption.
+models:
+  - id: rf-detr-s
+    task: detection
+    source: https://github.com/roboflow/rf-detr
+    licence: Apache-2.0
+    status: candidate
+  - id: bytetrack
+    task: tracking
+    source: https://github.com/roboflow/trackers
+    licence: Apache-2.0
+    status: candidate
+  - id: depth-anything-v2-small
+    task: depth
+    source: https://github.com/fabio-sim/Depth-Anything-ONNX
+    licence: Apache-2.0
+    status: candidate
+    notes: Small only. The Base and Large models are CC BY-NC.
+  - id: nvidia-optical-flow-sdk
+    task: motion
+    source: NVIDIA Optical Flow SDK
+    licence: NVIDIA SDK licence (custom)
+    status: candidate
+    needs_review: true
+    notes: Hardware engine. Fallback is NeuFlow v2.
+  - id: neuflow-v2
+    task: motion
+    source: https://github.com/neufieldrobotics/NeuFlow_v2
+    licence: Apache-2.0
+    status: candidate
+  - id: transnetv2
+    task: shot-cuts
+    source: https://github.com/soCzech/TransNetV2
+    licence: MIT
+    status: candidate
+  - id: pyscenedetect
+    task: shot-cuts
+    source: https://github.com/Breakthrough/PySceneDetect
+    licence: BSD-3-Clause
+    status: candidate
+  - id: siglip2-base-patch16-224
+    task: setting-and-mood
+    source: https://huggingface.co/google/siglip2-base-patch16-224
+    licence: Apache-2.0
+    status: candidate
+  - id: pe-core-b16-224
+    task: setting-and-mood
+    source: https://huggingface.co/facebook/PE-Core-B16-224
+    licence: Apache-2.0
+    status: candidate
+  - id: qwen3.5-2b
+    task: captions
+    source: https://huggingface.co/Qwen/Qwen3.5-2B
+    licence: Apache-2.0
+    status: candidate
+  - id: smolvlm2-500m-video-instruct
+    task: captions
+    source: https://huggingface.co/HuggingFaceTB/SmolVLM2-500M-Video-Instruct
+    licence: Apache-2.0
+    status: candidate
+  - id: beatnet
+    task: audio-beat
+    source: https://github.com/mjhydri/BeatNet
+    licence: CC-BY-4.0
+    status: candidate
+  - id: librosa
+    task: audio-features
+    source: https://github.com/librosa/librosa
+    licence: ISC
+    status: candidate
+  - id: pyloudnorm
+    task: audio-loudness
+    source: https://github.com/csteinmetz1/pyloudnorm
+    licence: MIT
+    status: candidate
+  - id: efficientat
+    task: audio-events
+    source: https://github.com/fschmid56/EfficientAT
+    licence: MIT
+    status: candidate
+  - id: streamdiffusion
+    task: live-texture
+    source: https://github.com/cumulo-autumn/StreamDiffusion
+    licence: Apache-2.0
+    status: candidate
+    notes: Code only. The weights below carry their own licence.
+  - id: sd-turbo
+    task: live-texture
+    source: https://huggingface.co/stabilityai/sd-turbo
+    licence: Stability AI custom licence
+    status: candidate
+    needs_review: true
+    notes: Custom Stability licence. Read it before adoption.
+  - id: flux2-klein-4b
+    task: shot-extension
+    source: https://bfl.ai/models/flux-2-klein
+    licence: Apache-2.0
+    status: candidate
+    notes: The 9B model is non-commercial and must not be used.

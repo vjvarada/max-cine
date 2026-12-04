@@ -1,0 +1,69 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://maxcine.local/schemas/room-profile.schema.json",
+  "title": "Max Cine room profile",
+  "description": "Where the TV sits inside the projector image, and how the wall is warped and masked. All coordinates are projector pixels.",
+  "type": "object",
+  "required": ["projector_resolution", "wall_warp_quad", "mask"],
+  "anyOf": [{ "required": ["tv_quad"] }, { "required": ["tv_rect"] }],
+  "additionalProperties": false,
+  "properties": {
+    "$schema": { "type": "string" },
+    "projector_resolution": {
+      "type": "object",
+      "required": ["width", "height"],
+      "additionalProperties": false,
+      "properties": {
+        "width": { "type": "integer", "minimum": 1 },
+        "height": { "type": "integer", "minimum": 1 }
+      }
+    },
+    "tv_quad": {
+      "description": "Form (a): the 4 TV corners, in order top-left, top-right, bottom-right, bottom-left.",
+      "$ref": "#/$defs/quad"
+    },
+    "tv_rect": {
+      "description": "Form (b): the TV as a rotated rectangle. Equivalent to tv_quad.",
+      "type": "object",
+      "required": ["cx", "cy", "width", "height", "rotation_deg"],
+      "additionalProperties": false,
+      "properties": {
+        "cx": { "type": "number" },
+        "cy": { "type": "number" },
+        "width": { "type": "number", "exclusiveMinimum": 0 },
+        "height": { "type": "number", "exclusiveMinimum": 0 },
+        "rotation_deg": {
+          "description": "Clockwise on screen, in degrees, about the centre.",
+          "type": "number"
+        }
+      }
+    },
+    "wall_warp_quad": {
+      "description": "The wall corner warp: 4 points, top-left, top-right, bottom-right, bottom-left.",
+      "$ref": "#/$defs/quad"
+    },
+    "mask": {
+      "type": "object",
+      "required": ["dilation_px", "feather_px"],
+      "additionalProperties": false,
+      "properties": {
+        "dilation_px": { "type": "number", "minimum": 0 },
+        "feather_px": { "type": "number", "minimum": 0 }
+      }
+    }
+  },
+  "$defs": {
+    "point": {
+      "type": "array",
+      "prefixItems": [{ "type": "number" }, { "type": "number" }],
+      "items": false,
+      "minItems": 2
+    },
+    "quad": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/point" },
+      "minItems": 4,
+      "maxItems": 4
+    }
+  }
+}

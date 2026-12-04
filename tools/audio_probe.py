@@ -2,7 +2,9 @@
 
     uv run python tools/audio_probe.py --seconds 10
     uv run python tools/audio_probe.py --synthetic 120 --seconds 20
-    uv run python tools/audio_probe.py --cpu          # CPU of one core on 60 s of synthetic audio
+    uv run python tools/audio_probe.py --list         # loopback endpoints: channels, rate, default
+    uv run python tools/audio_probe.py --endpoint "LG TV" --seconds 10   # loop back that endpoint
+    uv run python tools/audio_probe.py --cpu          # CPU of one core on 60 s of 7.1 synthetic audio
 
 Captures only. It never plays audio.
 """
@@ -38,16 +40,16 @@ def _click_track(bpm: float, seconds: float, sr: int) -> np.ndarray:
     return x + 0.01 * np.random.default_rng(0).standard_normal(len(x))
 
 
-def measure_cpu(seconds: float = 60.0, sr: int = 48000, bpm: float = 120.0) -> float:
-    """Percent of one core used to analyse `seconds` of stereo audio, fed in 1024-frame chunks."""
+def measure_cpu(seconds: float = 60.0, sr: int = 48000, bpm: float = 120.0, channels: int = 8) -> float:
+    """Percent of one core used to analyse `seconds` of `channels`-channel audio, fed in 1024-frame chunks."""
     x = _click_track(bpm, seconds, sr)
-    x = np.stack([x, x], axis=1)
-    a = AudioAnalyzer(sr, channels=2)
+    x = np.stack([x] * channels, axis=1)
+    a = AudioAnalyzer(sr, channels=channels)
     t0, c0 = time.perf_counter(), time.process_time()
     for i in range(0, len(x), 1024):
         a.feed(x[i : i + 1024])
     wall, cpu = time.perf_counter() - t0, time.process_time() - c0
-    print(f"{seconds:.0f} s of audio analysed in {wall:.2f} s wall, {cpu:.2f} s CPU")
+    print(f"{channels} ch, {sr} Hz: {seconds:.0f} s of audio analysed in {wall:.2f} s wall, {cpu:.2f} s CPU")
     pct = 100.0 * cpu / seconds
     print(f"CPU: {pct:.1f}% of one core when real-time ({pct / 100:.3f} cores)")
     return pct
@@ -58,9 +60,19 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--seconds", type=float, default=10.0)
     p.add_argument("--delay-ms", type=float, default=0.0)
     p.add_argument("--synthetic", type=float, metavar="BPM", help="use a click track instead of loopback")
+    p.add_argument("--list", action="store_true", help="list loopback devices with channels and format")
+    p.add_argument("--endpoint", metavar="NAME", help="loop back the endpoint whose name contains NAME")
     p.add_argument("--cpu", action="store_true", help="measure CPU on 60 s of synthetic audio")
     args = p.parse_args(argv)
 
+    if args.list:
+        from maxcine.audio.capture import list_loopback_devices
+
+        for d in list_loopback_devices():
+            mask = f" mask=0x{d['channel_mask']:x}" if d["channel_mask"] else ""
+            star = " (default)" if d["is_default"] else ""
+            print(f"[{d['index']}] {d['name']}: {d['channels']} ch, {d['sample_rate']} Hz{mask}{star}")
+        return 0
     if args.cpu:
         return 0 if measure_cpu() < 100.0 else 1
     if args.synthetic:
@@ -74,7 +86,7 @@ def main(argv: list[str] | None = None) -> int:
 
     from maxcine.audio.capture import LoopbackCapture
 
-    cap = LoopbackCapture(delay_ms=args.delay_ms)
+    cap = LoopbackCapture(delay_ms=args.delay_ms, endpoint_match=args.endpoint)
     print(f"loopback of: {cap.device_name} ({cap.sample_rate} Hz, {cap.channels} ch)", file=sys.stderr)
     cap.analyzer.on_update.append(_print)
     cap.start()

@@ -35,6 +35,8 @@ class AudioFeatures:
     momentary_lufs: float
     short_term_lufs: float
     tags: tuple[Tag, ...] = ()
+    bass_onset: float = 0.0
+    """0 to 1 onset of the LFE channel (0 when the stream has none)."""
 
 
 class Tagger(Protocol):

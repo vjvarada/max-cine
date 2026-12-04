@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import numpy as np
 
-_N_FFT = 1024
+_N_FFT = 1024  # at 48 kHz and below; scaled up with the sample rate
 _N_BANDS = 24
 _WINDOW_S = 8.0
 _PHASE_WINDOW_S = 4.0
@@ -22,6 +22,9 @@ _PRIOR_BPM = 120.0
 _PRIOR_SIGMA_OCT = 0.7
 # The flux peak lags the true click by about half the analysis window; calibrated on click tracks.
 _ONSET_LATENCY_S = 0.011
+_PLL_GAIN = 0.3
+_RELOCK_FRAC = 0.25
+_PERIOD_GAIN = 0.1
 
 
 class BeatTracker:
@@ -29,11 +32,12 @@ class BeatTracker:
 
     def __init__(self, sample_rate: int, hop: int) -> None:
         self.hop = hop
+        self.n_fft = _N_FFT * max(1, round(sample_rate / 48000))
         self.fps = sample_rate / hop
-        self._win = np.hanning(_N_FFT + 1)[:-1]
-        edges = np.unique(np.geomspace(2, _N_FFT // 2, _N_BANDS + 1).astype(int))
+        self._win = np.hanning(self.n_fft + 1)[:-1]
+        edges = np.unique(np.geomspace(2, self.n_fft // 2, _N_BANDS + 1).astype(int))
         self._edges = edges[:-1]
-        self._carry = np.zeros(_N_FFT - hop)
+        self._carry = np.zeros(self.n_fft - hop)
         self._prev = np.zeros(len(self._edges))
         self._w = int(_WINDOW_S * self.fps)
         self._env = np.zeros(0)
@@ -43,6 +47,7 @@ class BeatTracker:
         self._period = 0.0  # beat period in hops, 0 = unknown
         self._anchor = 0.0  # absolute hop index (float) of a beat
         self._anchored = False
+        self._outliers = 0
         self._conf = 0.0
         self._pending: float | None = None
         self._lat = _ONSET_LATENCY_S * self.fps
@@ -51,10 +56,10 @@ class BeatTracker:
         n = len(mono) // self.hop
         x = np.concatenate([self._carry, mono[: n * self.hop]])
         self._carry = x[n * self.hop :]
-        idx = np.arange(_N_FFT)[None, :] + self.hop * np.arange(n)[:, None]
+        idx = np.arange(self.n_fft)[None, :] + self.hop * np.arange(n)[:, None]
         mag = np.abs(np.fft.rfft(x[idx] * self._win, axis=1))
         bands = np.add.reduceat(mag, self._edges, axis=1)
-        logb = np.log1p(30.0 * bands / _N_FFT * 8)
+        logb = np.log1p(30.0 * bands / self.n_fft * 8)
         d = np.diff(np.vstack([self._prev, logb]), axis=0)
         self._prev = logb[-1]
         return np.maximum(d, 0.0).sum(axis=1)
@@ -84,7 +89,8 @@ class BeatTracker:
     def _update(self, frame: int) -> None:
         env = self._env
         w = len(env)
-        x = env - env.mean()
+        x = np.convolve(env, [0.25, 0.5, 0.25], mode="same")  # jittered clicks straddle two hops
+        x = x - x.mean()
         spec = np.fft.rfft(x, 2 * w)
         ac = np.fft.irfft(spec * np.conj(spec))[:w]
         if ac[0] <= 1e-12:
@@ -105,7 +111,7 @@ class BeatTracker:
         if self._period == 0.0:
             self._period = period
         elif abs(period / self._period - 1.0) < 0.04:
-            self._period += 0.3 * (period - self._period)
+            self._period += _PERIOD_GAIN * (period - self._period)
             self._pending = None
         elif self._pending is not None and abs(period / self._pending - 1.0) < 0.04:
             self._period, self._pending = period, None
@@ -113,32 +119,46 @@ class BeatTracker:
             self._pending = period
         self._conf = conf
 
-        # comb phase over the recent envelope at the tracked period
+        # Beat phase: angle of the envelope's component at the tracked period over a whole number of
+        # periods. A circular mean, so click jitter smears the estimate instead of flipping it.
         t = self._period
-        k_max = int(_PHASE_WINDOW_S * self.fps / t)
-        sm = np.convolve(env, [0.25, 0.5, 0.25], mode="same")
-        phis = np.arange(0.0, t, 0.5)
-        pos = (w - 1) - phis[:, None] - t * np.arange(k_max + 1)[None, :]
-        valid = pos >= 0
-        i0 = np.clip(np.floor(pos).astype(int), 0, w - 2)
-        fr = pos - i0
-        vals = sm[i0] * (1 - fr) + sm[i0 + 1] * fr
-        score = np.where(valid, vals, 0.0).sum(axis=1)
-        phi = float(phis[int(np.argmax(score))])
-        # fractional refinement
-        j = int(np.argmax(score))
-        if 0 < j < len(score) - 1:
-            a, b, c = score[j - 1], score[j], score[j + 1]
-            den = a - 2 * b + c
-            if den < 0:
-                phi += 0.5 * (a - c) / den * 0.5
+        length = min(w, max(1, int(round(int(_PHASE_WINDOW_S * self.fps / t) * t))))
+        seg = env[w - length :] - env.mean()
+        theta = 2 * np.pi * (np.arange(w - length, w) - (w - 1)) / t
+        phi = (-np.angle(np.sum(seg * np.exp(1j * theta))) / (2 * np.pi) * t) % t
         beat = frame - phi - self._lat  # absolute hop index of the latest beat (window ends at `frame`)
         if not self._anchored:
             self._anchor, self._anchored = beat, True
             return
+        # PLL: pull the anchor a fraction of the way to the measured beat. A lone large jump is
+        # ignored; two in a row mean the beat really moved, so the anchor re-locks.
         n = round((beat - self._anchor) / t)
         err = beat - (self._anchor + n * t)
-        if abs(err) > 0.25 * t:
-            self._anchor = beat
+        if abs(err) > _RELOCK_FRAC * t:
+            self._outliers += 1
+            if self._outliers >= 2:
+                self._anchor, self._outliers = beat, 0
+            else:
+                self._anchor += n * t
         else:
-            self._anchor += n * t + 0.3 * err
+            self._outliers = 0
+            self._anchor += n * t + _PLL_GAIN * err
+
+
+class EnergyOnset:
+    """Per-hop onset strength (0 to 1) of one channel: rise of its RMS over the last hop, peak-normalised."""
+
+    def __init__(self) -> None:
+        self._prev = 0.0
+        self._peak = 1e-6
+
+    def process(self, x: np.ndarray, hop: int) -> np.ndarray:
+        n = len(x) // hop
+        rms = np.sqrt((x[: n * hop].reshape(n, hop) ** 2).mean(axis=1))
+        out = np.zeros(n)
+        for i, r in enumerate(rms):
+            rise = max(r - self._prev, 0.0)
+            self._prev = r
+            self._peak = max(rise, self._peak * 0.9995, 1e-4)
+            out[i] = min(rise / self._peak, 1.0)
+        return out

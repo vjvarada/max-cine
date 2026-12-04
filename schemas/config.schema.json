@@ -39,6 +39,18 @@
           "minimum": 0,
           "maximum": 5000,
           "default": 0
+        },
+        "output": {
+          "description": "Which audio endpoint to capture. Never changes the Windows default device.",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "endpoint_name_contains": {
+              "description": "Case-insensitive substring of the output endpoint name, for example the TV name in 'LG TV (NVIDIA High Definition Audio)'. null follows the default render device.",
+              "type": ["string", "null"],
+              "default": null
+            }
+          }
         }
       }
     },

@@ -99,13 +99,13 @@ export const LAYERS = [
     key: "glow",
     title: "Glow",
     desc: "Soft light that spills from the TV onto the wall, in the picture's colours.",
-    controls: [{ key: "enabled", kind: "switch", default: true }, intensity(0.6), smoothing(200)],
+    controls: [{ key: "enabled", kind: "switch", default: true }, intensity(0.8), { ...smoothing(100), max: 150, inputMax: 150 }],
   },
   {
     key: "edge_extend",
     title: "Edge extension",
     desc: "Stretches the picture's own edges outward, so the image seems to carry on past the TV.",
-    controls: [{ key: "enabled", kind: "switch", default: false }, intensity(0.5), smoothing(120)],
+    controls: [{ key: "enabled", kind: "switch", default: true }, intensity(0.7), { ...smoothing(100), max: 150, inputMax: 150 }],
   },
   {
     key: "motion_grid",

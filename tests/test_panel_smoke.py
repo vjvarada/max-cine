@@ -227,7 +227,7 @@ def test_drag_is_throttled_and_the_release_value_is_sent(browser, mock):
 
 
 def test_every_page_works_wide(browser, mock, shots):
-    srv, url = mock()
+    srv, url = mock(without_glow=True)  # keeps the "not available yet" path covered
     page, problems = open_page(browser, url, WIDE)
 
     # Status: now playing, then live stats over the WebSocket after "Start live".
@@ -296,7 +296,8 @@ def test_every_page_works_wide(browser, mock, shots):
     page.get_by_role("switch", name="Edge extension").click()
     page.wait_for_selector("[data-layer=edge_extend] .note")
     assert "isn't available on this Max Cine service yet" in page.inner_text("[data-layer=edge_extend] .note")
-    assert page.get_by_role("switch", name="Edge extension").get_attribute("aria-checked") == "true"
+    # on by default (the MC-1.9 schema default), so the click turned it off; the refused value stays shown
+    assert page.get_by_role("switch", name="Edge extension").get_attribute("aria-checked") == "false"
     page.get_by_role("spinbutton", name="Motion grid intensity", exact=True).fill("30")
     page.get_by_role("spinbutton", name="Motion grid intensity", exact=True).press("Tab")
     assert wait_for(lambda: srv.api.config.get("layers", {}).get("motion_grid", {}).get("intensity") == 0.3)
@@ -353,7 +354,7 @@ def test_display_roles_keep_the_match_of_an_unchanged_role(browser, mock, shots)
 
 
 def test_each_layer_saves_alone_and_an_unknown_one_fails_alone(browser, mock, shots):
-    srv, url = mock()  # main's schema: motion_grid and particles, no glow or edge_extend
+    srv, url = mock(without_glow=True)  # a service without glow or edge_extend: those fail alone
     page, problems = open_page(browser, url + "#/effects", WIDE)
     srv.api.log.clear()
 

@@ -44,7 +44,8 @@ def tv_rect_to_quad(rect: dict[str, float]) -> list[Point]:
     cos_a, sin_a = math.cos(angle), math.sin(angle)
     corners = [(-half_w, -half_h), (half_w, -half_h), (half_w, half_h), (-half_w, half_h)]
     return [
-        (rect["cx"] + dx * cos_a - dy * sin_a, rect["cy"] + dx * sin_a + dy * cos_a) for dx, dy in corners
+        (rect["cx"] + dx * cos_a - dy * sin_a, rect["cy"] + dx * sin_a + dy * cos_a)
+        for dx, dy in corners
     ]
 
 

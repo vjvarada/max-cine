@@ -21,7 +21,7 @@ Parent: [root AGENTS.md](../../AGENTS.md). Plan: [docs/project-plan.md](../../do
 
 - **Coordinates.** All coordinates are pixels with the origin top-left and y down, the same as the room profile.
   - **Wall space** is the render target: `projector_resolution`. This is where layers draw.
-  - **Output space** is projector pixels, also `projector_resolution`. `Renderer.output_size` is NOT the monitor's mode: present stretches the final frame to the monitor's native mode, for example 1280×720 onto the BenQ stand-in's 1080×1920.
+  - **Output space** is projector pixels, also `projector_resolution`. `Renderer.output_size` is NOT the monitor's mode: present stretches the final frame to the monitor's native mode, for example 1280×720 onto a 1920×1080 stand-in monitor.
   - `wall_warp_quad` corner-pins the wall's corners to output pixels. `tv_quad` is in output pixels.
 - **Textures** are GL-native: the top row is at v = 1. `textures.upload_rgb` flips numpy frames to match. Layers return premultiplied RGBA at exactly the size they were set up with.
 - **Inputs.** Before each frame, layers get these keys:
@@ -45,5 +45,16 @@ MC-1.5 built `core/`:
 Tests:
 - `tests/test_render_core_*.py`. GL tests skip without an OpenGL 3.3 context.
 - The window tests are opt-in: `MAXCINE_WINDOW_TESTS=<monitor> uv run pytest tests/test_render_core_window.py`.
+
+Measured on 2026-12-04 on the BenQ stand-in (1920×1080 at 60 Hz, Intel iGPU), with `tools/render_test_pattern.py`:
+
+| Run | Frames | Dropped | Strict | vblank deficit | Frame time p99 |
+|---|---|---|---|---|---|
+| Test pattern and overlay, 600 s | 35,941 | 0 | 2 | 0 | 4.937 ms |
+| Empty stack, 60 s | 3,541 | 0 | 1 | 0 | 1.048 ms |
+
+- In the 600 s run, the 2 strict counts are 29.6 ms and 26.5 ms hitches that the swap queue absorbed.
+- See `core/stats.py` for the definitions.
+- Earlier runs dropped frames while other slices loaded the same iGPU.
 
 Not built: the delay stage, and choosing the NVIDIA GPU. On the stand-in laptop, GL on the BenQ runs on the Intel iGPU. `Renderer(require_gpu="NVIDIA")` refuses any other GPU.

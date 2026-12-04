@@ -86,6 +86,7 @@
           "type": "object",
           "additionalProperties": false,
           "properties": {
+            "enabled": { "type": "boolean", "default": true },
             "intensity": { "$ref": "#/$defs/layer_intensity", "default": 0.8 },
             "smoothing_ms": { "$ref": "#/$defs/layer_smoothing_ms", "default": 100 },
             "reach": { "$ref": "#/$defs/layer_reach", "default": 0.9 }
@@ -96,6 +97,7 @@
           "type": "object",
           "additionalProperties": false,
           "properties": {
+            "enabled": { "type": "boolean", "default": true },
             "intensity": { "$ref": "#/$defs/layer_intensity", "default": 0.7 },
             "smoothing_ms": { "$ref": "#/$defs/layer_smoothing_ms", "default": 100 },
             "reach": { "$ref": "#/$defs/layer_reach", "default": 0.45 },

@@ -18,13 +18,15 @@ def _clamp(v: float, lo: float, hi: float) -> float:
 
 @dataclass
 class GlowSettings:
+    enabled: bool = True  # off draws nothing (intensity 0)
     intensity: float = 0.8  # 0..1; 0 draws nothing
     smoothing_ms: float = 100.0  # 0..150; time constant of the smoothing over time
     reach: float = 0.9  # TV heights from the TV edge to where the light falls to 5%
 
     def clamped(self) -> GlowSettings:
         return GlowSettings(
-            intensity=_clamp(self.intensity, 0.0, 1.0),
+            enabled=bool(self.enabled),
+            intensity=_clamp(self.intensity, 0.0, 1.0) if self.enabled else 0.0,
             smoothing_ms=_clamp(self.smoothing_ms, 0.0, MAX_SMOOTHING_MS),
             reach=_clamp(self.reach, 1e-3, 3.0),
         )
@@ -36,6 +38,7 @@ class GlowSettings:
 
 @dataclass
 class EdgeExtendSettings:
+    enabled: bool = True
     intensity: float = 0.7
     smoothing_ms: float = 100.0
     reach: float = 0.45
@@ -43,7 +46,8 @@ class EdgeExtendSettings:
 
     def clamped(self) -> EdgeExtendSettings:
         return EdgeExtendSettings(
-            intensity=_clamp(self.intensity, 0.0, 1.0),
+            enabled=bool(self.enabled),
+            intensity=_clamp(self.intensity, 0.0, 1.0) if self.enabled else 0.0,
             smoothing_ms=_clamp(self.smoothing_ms, 0.0, MAX_SMOOTHING_MS),
             reach=_clamp(self.reach, 1e-3, 3.0),
             blur=_clamp(self.blur, 0.0, 1.0),
@@ -54,7 +58,7 @@ class EdgeExtendSettings:
         return cls(**_block(config, "edge_extend", cls)).clamped()
 
 
-def _block(config: dict[str, Any] | None, key: str, cls: type) -> dict[str, float]:
+def _block(config: dict[str, Any] | None, key: str, cls: type) -> dict[str, float | bool]:
     block = ((config or {}).get("layers") or {}).get(key) or {}
     names = {f.name for f in fields(cls)}
-    return {k: float(v) for k, v in block.items() if k in names}
+    return {k: (bool(v) if k == "enabled" else float(v)) for k, v in block.items() if k in names}

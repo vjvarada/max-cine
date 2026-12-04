@@ -103,9 +103,9 @@ def test_room_profile_patch_rules(mock):
 
 def test_config_follows_the_repo_schema_and_names_unknown_layers(mock):
     _, base = mock()
-    status, err, _ = call(base, "PATCH", "/api/config", {"layers": {"glow": {"enabled": True}}})
+    status, err, _ = call(base, "PATCH", "/api/config", {"layers": {"aurora": {"enabled": True}}})
     assert status == 422
-    assert err["detail"] == "layers: Additional properties are not allowed ('glow' was unexpected)"
+    assert err["detail"] == "layers: Additional properties are not allowed ('aurora' was unexpected)"
     status, cfg, _ = call(base, "PATCH", "/api/config", {"layers": {"motion_grid": {"intensity": 0.3}}})
     assert status == 200 and cfg["layers"] == {"motion_grid": {"intensity": 0.3}}
     status, cfg, _ = call(base, "PATCH", "/api/config", {"layers": {"motion_grid": {"style": "dots"}}})
@@ -118,6 +118,10 @@ def test_config_follows_the_repo_schema_and_names_unknown_layers(mock):
     assert status == 200 and cfg["audio"] == {"delay_ms": 80}
     assert call(base, "PATCH", "/api/config", {"audio": {"delay_ms": 6000}})[0] == 422
     assert call(base, "PATCH", "/api/config", {"nope": 1})[1]["detail"].startswith("<root>: Additional")
+    status, cfg, _ = call(base, "PATCH", "/api/config", {"layers": {"glow": {"enabled": False}}})
+    assert status == 200 and cfg["layers"]["glow"] == {"enabled": False}, (
+        "glow is in the repo schema (MC-1.9)"
+    )
 
 
 def test_mock_422_matches_the_real_store():
@@ -125,7 +129,7 @@ def test_mock_422_matches_the_real_store():
     from tools.panel_mock_server import MockApi
 
     api = MockApi()
-    for patch in ({"layers": {"glow": {}, "edge_extend": {}}}, {"layers": {"motion_grid": {"bogus": 1}}}):
+    for patch in ({"layers": {"aurora": {}}}, {"layers": {"motion_grid": {"bogus": 1}}}):
         with pytest.raises(ValidationFailure) as real:
             validate_config(deep_merge(api.config, patch))
         with pytest.raises(ApiError) as mocked:

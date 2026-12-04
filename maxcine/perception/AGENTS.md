@@ -17,4 +17,9 @@ Parent: [root AGENTS.md](../../AGENTS.md). Plan: [docs/project-plan.md](../../do
 
 ## Status
 
-Skeleton only: `__init__.py` and this file. No feature code yet.
+- `motion/` (MC-2.3) built: `MotionAnalyzer.update(frame_rgb, timestamp_ns) -> MotionState` (camera pan/tilt/zoom/roll as
+  frame widths/s, 1/s, rad/s; confidence; 5x8 residual periphery grid; `on_update` callbacks). Default backend is OpenCV DIS
+  (FAST) on the CPU, about 3.4 ms at 256x144. Approved deviation: NVIDIA hardware flow and NeuFlow v2 are not wired in; the
+  `FlowBackend` protocol is the seam. Validated on synthetic clips only; real-clip validation is at the Rung 2 demo.
+  Bus publishing arrives with MC-3.2 (callbacks only now). Bench: `uv run python -m tools.motion_bench`.
+- Everything else here: not started.

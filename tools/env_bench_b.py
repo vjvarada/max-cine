@@ -60,9 +60,8 @@ def main() -> int:
     args = ap.parse_args()
     ctx = moderngl.create_standalone_context(require=330)
     print(f"GL: {ctx.info['GL_RENDERER']} | {ctx.info['GL_VERSION']}")
-    print(
-        f"{SIZE[0]}x{SIZE[1]}, intensity 1.0, {args.frames} frames after warm-up; budget {BUDGET_MS} ms GPU p95\n"
-    )
+    print(f"{SIZE[0]}x{SIZE[1]}, intensity 1.0, {args.frames} frames after warm-up")
+    print(f"budget {BUDGET_MS} ms GPU p95\n")
     worst = 0.0
     for name, cls in ENVIRONMENTS.items():
         for density in DENSITIES:

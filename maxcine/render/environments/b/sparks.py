@@ -8,7 +8,7 @@ from maxcine.render.particles import BoxEmitter, Curve, Drag, Gravity, Turbulenc
 
 from .common import ParticleEnvLayer, ShadedSystem
 
-COUNT_1080 = 70  # live sparks on a 1920x1080 wall at density 1
+COUNT_1080 = 110  # live sparks on a 1920x1080 wall at density 1
 LIFE_S = (0.9, 2.0)
 FADE_IN_FRAC = 0.2  # of the life; with the shortest life this is >= 0.18 s (never pops in)
 FADE_OUT_FRAC = 0.55
@@ -32,7 +32,7 @@ class SparksLayer(ParticleEnvLayer):
             rect=(0.0, 0.45 * h, float(w), 1.02 * h),
             rate=n / mean_life,
             lifetime=LIFE_S,
-            size=(1.4 * px, 2.6 * px),
+            size=(1.8 * px, 3.2 * px),
             velocity=((-50.0 * px, 50.0 * px), (-230.0 * px, -90.0 * px)),
             depth=(0.0, 1.0),
             size_follows_depth=True,
@@ -70,7 +70,7 @@ def streaks(rows: np.ndarray, p, max_len: float) -> np.ndarray:
     out = np.repeat(rows, STREAK_STEPS, axis=0).reshape(n, STREAK_STEPS, 7)
     out[:, :, 0:2] = rows[:, None, 0:2] - direction[:, None, :] * (length[:, None] * s[None, :])[..., None]
     out[:, :, 2] = rows[:, None, 2] * (1.0 - 0.5 * s)[None, :]
-    out[:, :, 6] = rows[:, None, 6] * (0.8 * (1.0 - s) ** 1.4)[None, :]
+    out[:, :, 6] = rows[:, None, 6] * (0.5 * (1.0 - s) ** 1.4)[None, :]
     # a head that has slowed to a stop is a plain dot; the colour cools toward orange with the age
     x = np.clip(p.age / p.life, 0.0, 1.0)[:, None, None]
     out[:, :, 4] *= 1.0 - 0.35 * x[..., 0]

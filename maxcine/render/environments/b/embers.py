@@ -8,7 +8,7 @@ from maxcine.render.particles import BoxEmitter, Curve, Turbulence
 
 from .common import ParticleEnvLayer, ShadedSystem, sinusoid
 
-COUNT_1080 = 380  # live embers on a 1920x1080 wall at density 1
+COUNT_1080 = 600  # live embers on a 1920x1080 wall at density 1
 LIFE_S = (6.0, 11.0)
 FLICKER_HZ = (0.3, 0.9)  # per-ember flicker rate, <= 1 Hz
 FLICKER_AMP = 0.25  # +-25 % of brightness, smooth

@@ -65,15 +65,18 @@ class _Transitions:
         if self.ref is None:
             self.ref = v
             return
-        if self.direction >= 0 and v >= self.ref:
-            self.ref = v
-        elif self.direction <= 0 and v <= self.ref:
-            self.ref = v
-        elif abs(v - self.ref) >= MIN_SWING:
-            self.direction = -1 if v < self.ref else 1
+        swing = v - self.ref
+        if self.direction == 0:
+            if abs(swing) >= MIN_SWING:
+                self.direction = 1 if swing > 0 else -1
+                self.ref = v
+                self.times.append(t)
+        elif swing * self.direction >= 0:
+            self.ref = v  # still moving the same way: follow the extremum
+        elif abs(swing) >= MIN_SWING:
+            self.direction = -self.direction
             self.ref = v
             self.times.append(t)
-        # a first swing with direction 0 is also counted by the branch above (ref is the start)
 
     def count(self, t: float) -> int:
         while self.times and self.times[0] <= t - WINDOW_S:

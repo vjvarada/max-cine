@@ -239,7 +239,7 @@ requires-dist = [
     { name = "fastapi", specifier = ">=0.115" },
     { name = "glfw", specifier = ">=2.7" },
     { name = "jsonschema", specifier = ">=4.21" },
-    { name = "moderngl", specifier = ">=5.10" },
+    { name = "moderngl", specifier = ">=5.12" },
     { name = "numpy", specifier = ">=2.5.5" },
     { name = "opencv-python-headless", specifier = ">=5.1.0.95" },
     { name = "opentelemetry-api", specifier = "<1.46" },

@@ -528,6 +528,8 @@ class Renderer:
             glfw.make_context_current(self._window)
             glfw.swap_interval(1 if self._vsync else 0)
             self._frame_loop(seconds, on_frame)
+            # Deliver input that arrived as the loop ended, such as the Escape press that closed it.
+            self._dispatch_events()
         except BaseException as err:  # re-raised by run() on the window thread
             self._error = err
         finally:

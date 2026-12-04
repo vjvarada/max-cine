@@ -92,6 +92,19 @@ def test_input_callbacks_run_on_the_render_thread(renderer):
     assert got[1] == ("cursor", renderer.output_size[0] / 2, 0)
 
 
+def test_escape_closes_the_window_and_still_reaches_on_key(renderer):
+    import glfw
+
+    got = []
+    renderer.on_key(lambda key, action, mods: got.append((key, threading.get_ident())))
+    threading.Timer(
+        0.3, lambda: renderer._glfw_key(renderer._window, glfw.KEY_ESCAPE, 0, glfw.PRESS, 0)
+    ).start()
+    stats = renderer.run(seconds=10)
+    assert stats["frames_total"] < 120  # ended by Escape, not by the 10 s limit
+    assert got and got[-1][0] == glfw.KEY_ESCAPE and got[-1][1] != threading.get_ident()
+
+
 def test_spout_sender_sends_the_final_frame(renderer):
     pytest.importorskip("SpoutGL")
     renderer.enable_spout("maxcine-test")

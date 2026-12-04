@@ -25,7 +25,13 @@ models:
     licence: NVIDIA SDK licence (custom)
     status: candidate
     needs_review: true
-    notes: Hardware engine. Fallback is NeuFlow v2.
+    notes: Hardware engine. Terms not confirmed (NVIDIA SDK licence, redistribution of the OFA bindings unchecked); a person must read them before adoption. Not wired in; plugs in as a FlowBackend. Fallback is NeuFlow v2.
+  - id: opencv-dis-flow
+    task: motion
+    source: https://docs.opencv.org/4.x/da/d06/classcv_1_1DISOpticalFlow.html
+    licence: Apache-2.0
+    status: adopted
+    notes: Default flow backend (CPU, no weights). Dependency opencv-python-headless.
   - id: neuflow-v2
     task: motion
     source: https://github.com/neufieldrobotics/NeuFlow_v2

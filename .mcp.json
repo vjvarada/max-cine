@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "metorite-hathi": {
+      "type": "http",
+      "url": "https://mcp.metorite.com/mcp"
+    }
+  }
+}

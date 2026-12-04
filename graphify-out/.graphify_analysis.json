@@ -1,0 +1,23 @@
+{
+  "communities": {
+    "0": [
+      "mcp",
+      "mcp_mcp_server_metorite_hathi"
+    ]
+  },
+  "cohesion": {
+    "0": 1.0
+  },
+  "gods": [
+    {
+      "id": "mcp_mcp_server_metorite_hathi",
+      "label": "metorite-hathi",
+      "degree": 1
+    }
+  ],
+  "surprises": [],
+  "tokens": {
+    "input": 0,
+    "output": 0
+  }
+}
